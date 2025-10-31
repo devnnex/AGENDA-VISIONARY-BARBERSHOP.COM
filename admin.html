@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Panel Administrativo</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+
+  <style>
+  /* ============================================================
+     🎀 ADMIN PANEL BASE — Apple Pink Glass Theme
+     ============================================================ */
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --pink: #ffb6c1;
+    --pink-strong: #fb68b1;
+    --dark-bg: #0a0a14;
+    --white: #ffffff;
+    --glass-bg: rgba(255, 255, 255, 0.08);
+    --glass-border: rgba(255, 255, 255, 0.2);
+    --radius: 1rem;
+    --font-main: "Inter", "Poppins", sans-serif;
+  }
+
+  body {
+    font-family: var(--font-main);
+    background: linear-gradient(145deg, #1a1a25, #0b0b15);
+    color: var(--white);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow-x: hidden;
+  }
+
+  .hidden { display: none !important; }
+  .visible { opacity: 1 !important; pointer-events: all !important; }
+
+  /* ============================================================
+     🔐 LOGIN MODAL
+     ============================================================ */
+  .modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(10, 10, 20, 0.65);
+    backdrop-filter: blur(12px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.4s ease;
+  }
+  .modal.visible {
+    opacity: 1;
+    pointer-events: all;
+  }
+
+  .modal-content {
+    position: relative;
+    width: 95%;
+    max-width: 360px;
+    padding: 2rem;
+    border-radius: 1.4rem;
+    text-align: center;
+    color: #fff;
+    box-shadow: 0 8px 25px rgb(92 121 255 / 25%);
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--glass-border);
+    animation: floatIn 0.5s ease forwards;
+  }
+  @keyframes floatIn {
+    from { transform: translateY(40px); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+
+  .modal-content h2 {
+    margin-bottom: 0.4rem;
+    font-size: 1.6rem;
+    text-shadow: 0 0 6px rgba(0, 9, 170, 0.6);
+  }
+  .modal-subtitle {
+    font-size: 0.9rem;
+    opacity: 0.8;
+    margin-bottom: 1.2rem;
+  }
+
+  .input-group { position: relative; margin-bottom: 1.2rem; }
+  .input-group i {
+    position: absolute;
+    left: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: rgba(255, 255, 255, 0.7);
+  }
+  .input-group input {
+    width: 100%;
+    padding: 10px 12px 10px 38px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    outline: none;
+    font-size: 0.95rem;
+    transition: all 0.3s ease;
+  }
+  .input-group input:focus {
+    border-color: rgba(39, 100, 138, 0.6);
+    background: rgba(55, 145, 224, 0.15);
+  }
+
+  .btn {
+    width: 100%;
+    padding: 10px 16px;
+    border-radius: 10px;
+    font-weight: 600;
+    border: none;
+    cursor: pointer;
+    transition: all 0.3s ease;
+  }
+  .btn.primary {
+    background: linear-gradient(180deg, #000000, #0014ff);
+    color: #fff;
+    border: 1px solid rgba(0, 0, 0, 0.25);
+    backdrop-filter: blur(8px);
+  }
+  .btn.primary:hover {
+    background: rgba(8, 57, 142, 0.5);
+    box-shadow: 0 0 10px rgba(25, 27, 159, 0.4);
+  }
+
+  .modal-close {
+    position: absolute;
+    top: 14px;
+    right: 16px;
+    background: rgba(255, 255, 255, 0.15);
+    border: none;
+    border-radius: 50%;
+    padding: 6px;
+    cursor: pointer;
+    color: #fff;
+    transition: all 0.25s ease;
+  }
+  .modal-close:hover {
+    background: rgba(255, 255, 255, 0.3);
+    transform: rotate(90deg) scale(1.1);
+  }
+
+  /* ============================================================
+     ⚙️ ADMIN PANEL
+     ============================================================ */
+  .admin-panel {
+    width: 100%;
+    max-width: 1200px;
+    margin: 2rem auto;
+    padding: 2rem;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--glass-border);
+    border-radius: var(--radius);
+    backdrop-filter: blur(14px);
+    box-shadow: 0 8px 30px rgba(255, 182, 193, 0.15);
+  }
+
+  .admin-logo {
+  display: block;        /* Que ocupe su propio bloque */
+  margin: 10px auto 20px auto; /* Centrado y separaciones arriba y abajo */
+  max-width: 120px;      /* Ajusta tamaño máximo */
+  height: auto;          /* Mantener proporción */
+}
+
+
+  .admin-kpis {
+    display: flex;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+  }
+  .kpi-card {
+    flex: 1;
+    background: rgba(255, 255, 255, 0.08);
+    padding: 1rem;
+    border-radius: 0.8rem;
+    text-align: center;
+  }
+  .admin-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .admin-table th, .admin-table td {
+    padding: 0.6rem;
+    border-bottom: 1px solid rgba(255,255,255,0.1);
+    text-align: left;
+  }
+  .logout-btn {
+    margin-top: 1.5rem;
+    padding: 0.6rem 1rem;
+    background: rgba(0, 0, 0, 0.2);
+    border: 1px solid rgba(255,255,255,0.3);
+    border-radius: 0.6rem;
+    color: #fff;
+    cursor: pointer;
+    transition: 0.3s;
+  }
+  .logout-btn:hover { background: rgba(255,182,193,0.4); }
+
+
+  /* ============================================================
+   🌸 LOADING SPINNER (Glass Style)
+   ============================================================ */
+#loading-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 10, 20, 0.75);
+  backdrop-filter: blur(10px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 2000;
+  color: white;
+  font-family: var(--font-main);
+  font-size: 1.1rem;
+  transition: opacity 0.4s ease;
+}
+#loading-overlay.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.spinner {
+  width: 60px;
+  height: 60px;
+  border: 5px solid rgba(44, 2, 255, 0.3);
+  border-top: 5px solid var(--pink-strong);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  margin-bottom: 1rem;
+}
+
+/* Fondo en todo el body */
+#bg-video {
+  position: fixed;        /* siempre detrás de todo */
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  object-fit: cover;      /* cubre todo el viewport sin deformar */
+  z-index: -1;            /* detrás del contenido */
+  opacity: 0.7;           /* 70% de opacidad */
+  pointer-events: none;   /* para que no interfiera con clicks */
+}
+
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+  </style>
+</head>
+
+<body>
+  <!-- 🔐 MODAL LOGIN -->
+  <div id="login-modal" class="modal visible">
+    <div class="modal-content glass">
+      <button class="modal-close" id="login-close"><i class="fas fa-times"></i></button>
+      <h2>Acceso Administrativo</h2>
+
+       <!-- Logo debajo del título -->
+    <img src="images/logo.png" alt="Logo" class="admin-logo">
+
+      <p class="modal-subtitle">Solo personal autorizado</p>
+
+      <div class="input-group">
+        <i class="fas fa-user"></i>
+        <input type="text" id="admin-user" placeholder="Usuario" />
+      </div>
+
+      <div class="input-group">
+        <i class="fas fa-lock"></i>
+        <input type="password" id="admin-pass" placeholder="Contraseña" />
+      </div>
+
+      <button id="login-submit" class="btn primary">
+        <i class="fas fa-sign-in-alt"></i> Ingresar
+      </button>
+    </div>
+  </div>
+
+
+  
+  <!-- 🌸 LOADING OVERLAY -->
+<div id="loading-overlay" class="hidden">
+  <div class="spinner"></div>
+  <p>Cargando...</p>
+</div>
+
+
+  <!-- ⚙️ PANEL ADMINISTRATIVO -->
+  <section id="admin-panel" class="admin-panel hidden"></section>
+
+ 
+<!--Video del fondo del login   -->
+<video autoplay muted loop id="bg-video">
+  <source src="images/video.mp4" type="video/mp4">
+   
+</video>
+
+  <!-- SweetAlert -->
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script>
+const ADMIN_USER = "admin@lady";
+const ADMIN_PASS = "ladystudio";
+const API_URL = "https://script.google.com/macros/s/AKfycbxN-raPN_gpaikjWBqBpx6IGpWJ-UqNY3Edb3HHUk_pCcKEc9R64Ozsjd669oUKg9Q2/exec";
+
+const loginModal = document.getElementById("login-modal");
+const loginSubmit = document.getElementById("login-submit");
+const loginClose = document.getElementById("login-close");
+const adminPanel = document.getElementById("admin-panel");
+
+loginClose.addEventListener("click", () => hideModal());
+loginSubmit.addEventListener("click", loginHandler);
+window.addEventListener("DOMContentLoaded", () => {
+  if (localStorage.getItem("admin_logged") === "true") {
+    hideModal();
+    renderAdminPanel();
+    setInterval(checkForNewCitas, 10000); // cada 10 segundos
+  }
+});
+
+function loginHandler() {
+  const user = document.getElementById("admin-user").value.trim();
+  const pass = document.getElementById("admin-pass").value.trim();
+  if (user === ADMIN_USER && pass === ADMIN_PASS) {
+    localStorage.setItem("admin_logged", "true");
+    Swal.fire({ icon:"success", title:"Bienvenido", text:"Acceso concedido al panel administrativo", timer:1200, showConfirmButton:false})
+      .then(() => { hideModal(); renderAdminPanel(); });
+  } else {
+    Swal.fire({ icon:"error", title:"Error", text:"Credenciales incorrectas" });
+  }
+}
+
+function showModal() { loginModal.classList.remove("hidden"); setTimeout(()=>loginModal.classList.add("visible"),20);}
+function hideModal() { loginModal.classList.remove("visible"); setTimeout(()=>loginModal.classList.add("hidden"),400);}
+
+function formatDate(fecha){
+  if(!fecha) return "";
+  let d;
+  if(fecha.includes("/")){ const [day,month,year]=fecha.split("/").map(Number); d=new Date(year,month-1,day);}
+  else if(fecha.includes("-")) d=new Date(fecha); else return fecha;
+  return d.toLocaleDateString("es-ES",{ weekday:"short", day:"2-digit", month:"short", year:"numeric"}).replace(".","");
+}
+
+function formatTime(timeStr){
+  if(!timeStr) return "";
+  if(typeof timeStr === "number"){
+    const totalMinutes = Math.round(timeStr*24*60);
+    let hour = Math.floor(totalMinutes/60);
+    let minute = totalMinutes%60;
+    const ampm = hour>=12 ? "PM":"AM";
+    hour = hour%12||12;
+    return `${hour}:${minute.toString().padStart(2,"0")} ${ampm}`;
+  }
+  if(typeof timeStr === "string" && timeStr.includes("T")){
+    const d = new Date(timeStr);
+    let hour = d.getHours();
+    let minute = d.getMinutes();
+    const ampm = hour>=12 ? "PM":"AM";
+    hour = hour%12||12;
+    return `${hour}:${minute.toString().padStart(2,"0")} ${ampm}`;
+  }
+  if(typeof timeStr === "string" && timeStr.includes(":")){
+    let [hour,minute]=timeStr.split(":").map(Number);
+    const ampm = hour>=12 ? "PM":"AM";
+    hour = hour%12||12;
+    return `${hour}:${minute.toString().padStart(2,"0")} ${ampm}`;
+  }
+  return timeStr;
+}
+
+let currentMonth = new Date().getMonth();
+let currentYear = new Date().getFullYear();
+let allCitas = [];
+
+function renderAdminPanel(){
+  adminPanel.classList.remove("hidden");
+  adminPanel.innerHTML=`
+    <button id="panel-close-btn" class="modal-close" style="position:absolute;top:20px;right:20px;"><i class="fas fa-times"></i></button>
+    <h2 style="text-align:center;margin-bottom:1rem;">Panel Administrativo</h2>
+    <div class="admin-kpis" style="display:flex;gap:10px;justify-content:center;margin-bottom:1rem;">
+      <div class="kpi-card"><h3>Citas Hoy</h3><p id="kpi-hoy">--</p></div>
+      <div class="kpi-card"><h3>Total Citas</h3><p id="kpi-total">--</p></div>
+      <div class="kpi-card"><h3>Clientes</h3><p id="kpi-clientes">--</p></div>
+    </div>
+    <div style="text-align:center;margin:1rem 0;">
+      <input id="search-input" type="text" placeholder="🔍 Buscar por nombre, barbero, servicio o fecha..." style="padding:0.6rem 1rem;width:90%;max-width:400px;border-radius:8px;border:1px solid #ccc;">
+    </div>
+    <div style="display:flex;justify-content:center;align-items:center;gap:10px;margin-bottom:10px;">
+      <button id="prev-month" class="month-btn">◀</button>
+      <div id="current-month-label" style="font-weight:bold;"></div>
+      <button id="next-month" class="month-btn">▶</button>
+    </div>
+    <div id="calendar-container" style="display:grid;grid-template-columns:repeat(7,1fr);gap:10px;padding:10px;"></div>
+    <div style="text-align:center;margin:1rem 0;">
+      <button id="delete-past-btn" class="btn primary">🗑️ Eliminar todas las pasadas</button>
+    </div>
+    <div style="text-align:center;margin-top:1rem;">
+      <button id="logout-btn" class="logout-btn">Cerrar sesión</button>
+    </div>
+  `;
+
+  document.getElementById("panel-close-btn").onclick = ()=>closePanel(true);
+  document.getElementById("logout-btn").onclick = logout;
+  document.getElementById("prev-month").onclick = ()=>{changeMonth(-1)};
+  document.getElementById("next-month").onclick = ()=>{changeMonth(1)};
+
+  document.querySelectorAll(".month-btn").forEach(b=>{ b.style.padding="5px 12px"; b.style.border="none"; b.style.background="#1e3a8a"; b.style.color="white"; b.style.borderRadius="6px"; b.style.cursor="pointer"; });
+
+  fetch(`${API_URL}?action=listar`).then(res=>res.json()).then(json=>{
+    if(!json.ok) throw new Error("Respuesta no OK");
+    allCitas=json.data||[];
+    if(allCitas.length){
+      const ultCita = allCitas[allCitas.length-1];
+      lastKnownTimestamp = new Date(ultCita.CREADO_AT).getTime();
+    }
+    updateKPIs(allCitas);
+    renderCitasCalendar(allCitas);
+    setupSearch(allCitas);
+  }).catch(()=>{document.getElementById("calendar-container").innerHTML="<p>⚠️ Error al cargar datos</p>";});
+}
+
+function updateKPIs(citas){
+  const hoyStr = new Date().toISOString().split("T")[0];
+  document.getElementById("kpi-total").textContent = citas.length;
+  document.getElementById("kpi-hoy").textContent = citas.filter(c=>c.FECHA===hoyStr).length;
+  document.getElementById("kpi-clientes").textContent = new Set(citas.map(c=>c.NOMBRE)).size;
+}
+
+let lastKnownTimestamp = 0;
+let checkingUpdates = false;
+
+async function checkForNewCitas() {
+  if (checkingUpdates) return;
+  checkingUpdates = true;
+  try {
+    const res = await fetch(`${API_URL}?action=lastModified`);
+    const json = await res.json();
+    if (json.ok) {
+      const newTimestamp = json.lastModified;
+      if (lastKnownTimestamp && newTimestamp > lastKnownTimestamp) {
+        showLoading();
+        await fetchCitasYRender();
+        hideLoading();
+      }
+      lastKnownTimestamp = newTimestamp;
+    }
+  } catch (err) { console.error("Error verificando actualizaciones:", err); }
+  checkingUpdates = false;
+}
+
+function renderCitasCalendar(citas) {
+  const container = document.getElementById("calendar-container");
+  if (!citas.length) { container.innerHTML = "<p>No hay citas registradas.</p>"; return; }
+
+  const citasPorFecha = {};
+  citas.forEach(c => {
+    if (!c.FECHA) return;
+    const key = new Date(c.FECHA).toISOString().split("T")[0];
+    if (!citasPorFecha[key]) citasPorFecha[key] = [];
+    citasPorFecha[key].push(c);
+  });
+
+  const firstDay = new Date(currentYear, currentMonth, 1);
+  const lastDay = new Date(currentYear, currentMonth+1,0);
+  document.getElementById("current-month-label").textContent = firstDay.toLocaleDateString('es-ES',{ month:'long', year:'numeric' });
+
+  let html="";
+  for(let i=0;i<firstDay.getDay();i++) html+=`<div></div>`;
+
+  for(let d=1;d<=lastDay.getDate();d++){
+    const date = new Date(currentYear,currentMonth,d);
+    const key = date.toISOString().split("T")[0];
+    let citasDia = citasPorFecha[key] || [];
+    citasDia.sort((a,b)=>getMinutesFromTimeStr(formatTime(a.HORA))-getMinutesFromTimeStr(formatTime(b.HORA)));
+
+    const today=new Date(); today.setHours(0,0,0,0);
+    const isPast = date < today;
+
+    html+=`<div class="day-box" style="border:1px solid #ccc;border-radius:8px;padding:5px;min-height:80px;background:${isPast?'#a5b4fc':'#1e40af'};color:${isPast?'black':'white'}">
+      <div style="font-weight:bold;margin-bottom:5px;">${d} ${date.toLocaleDateString('es-ES',{ weekday:'short'})}</div>
+      ${citasDia.map(c=>`<div style="background:#fd21a3;margin:2px 0;padding:2px 4px;border-radius:4px;font-size:0.85em;cursor:pointer" onclick="deleteCitaPrompt('${c.ID}','${c.NOMBRE}')">
+        <strong>${formatTime(c.HORA)}</strong> - ${c.SERVICIO||''}<br>${c.NOMBRE||''} (${c.BARBERO||''})
+      </div>`).join("")}
+    </div>`;
+  }
+
+  container.innerHTML = html;
+}
+
+function deleteCitaPrompt(id,nombre){
+  Swal.fire({ title:`¿Eliminar la cita de ${nombre}?`, icon:'warning', showCancelButton:true, confirmButtonText:'Sí, eliminar', cancelButtonText:'Cancelar' })
+  .then(res=>{
+    if(res.isConfirmed){
+      showLoading();
+      fetch(`${API_URL}?action=delete&id=${id}`)
+        .then(r=>r.json())
+        .then(json=>{
+          if(json.ok){ Swal.fire({icon:'success',title:'Cita eliminada',timer:1000,showConfirmButton:false}); fetchCitasYRender(); }
+          else Swal.fire({icon:'error',title:'Error al eliminar'});
+        })
+        .catch(()=>Swal.fire({icon:'error',title:'Error de conexión'}))
+        .finally(()=>hideLoading());
+    }
+  });
+}
+
+function getMinutesFromTimeStr(timeStr){
+  if(!timeStr) return 0;
+  const match=timeStr.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+  if(!match) return 0;
+  let hour=parseInt(match[1],10);
+  const minute=parseInt(match[2],10);
+  const ampm=match[3].toUpperCase();
+  if(ampm==="PM" && hour!==12) hour+=12;
+  if(ampm==="AM" && hour===12) hour=0;
+  return hour*60+minute;
+}
+
+function changeMonth(offset){
+  currentMonth+=offset;
+  if(currentMonth<0){ currentMonth=11; currentYear--; }
+  if(currentMonth>11){ currentMonth=0; currentYear++; }
+  renderCitasCalendar(allCitas);
+}
+
+function setupSearch(citas){
+  const input=document.getElementById("search-input");
+  input.addEventListener("input", e=>{
+    const term=e.target.value.toLowerCase();
+    const filtered=citas.filter(c=>{
+      const nombre=c.NOMBRE?.toLowerCase()||"";
+      const telefono=c.TELEFONO?.toLowerCase()||"";
+      const servicio=c.SERVICIO?.toLowerCase()||"";
+      const fecha=formatDate(c.FECHA)?.toLowerCase()||"";
+      const hora=formatTime(c.HORA)?.toLowerCase()||"";
+      const barbero=c.BARBERO?.toLowerCase()||"";
+      return nombre.includes(term)||telefono.includes(term)||servicio.includes(term)||fecha.includes(term)||hora.includes(term)||barbero.includes(term);
+    });
+    renderCitasCalendar(filtered);
+  });
+}
+
+function logout(){
+  Swal.fire({title:"¿Cerrar sesión?",text:"Deberás iniciar sesión nuevamente.",icon:"warning",showCancelButton:true,confirmButtonText:"Sí, cerrar",cancelButtonText:"Cancelar"})
+    .then(res=>{if(res.isConfirmed){ localStorage.removeItem("admin_logged"); closePanel(); Swal.fire({icon:"success",title:"Sesión cerrada",timer:1200,showConfirmButton:false}); setTimeout(showModal,600); }});
+}
+
+function closePanel(fromX=false){ adminPanel.classList.add("hidden"); adminPanel.innerHTML=""; if(!fromX) localStorage.removeItem("admin_logged"); }
+
+function fetchCitasYRender(){
+  showLoading();
+  fetch(`${API_URL}?action=listar`)
+    .then(res=>res.json())
+    .then(json=>{
+      if(!json.ok) throw new Error("Error al listar");
+      allCitas=json.data||[];
+      if(allCitas.length){
+        const ultCita = allCitas[allCitas.length-1];
+        lastKnownTimestamp = new Date(ultCita.CREADO_AT).getTime();
+      }
+      updateKPIs(allCitas);
+      renderCitasCalendar(allCitas);
+    })
+    .catch(err=>{console.error(err); Swal.fire({icon:'error',title:'Error al actualizar citas'});})
+    .finally(()=>hideLoading());
+}
+
+function showLoading(){ document.getElementById("loading-overlay").classList.remove("hidden"); }
+function hideLoading(){ document.getElementById("loading-overlay").classList.add("hidden"); }
+
+// Botón eliminar todas las pasadas
+document.addEventListener("click",e=>{
+  if(e.target?.id==="delete-past-btn"){
+    Swal.fire({ title:'¿Eliminar todas las citas pasadas?', text:"Esta acción no se puede deshacer", icon:'warning', showCancelButton:true, confirmButtonText:'Sí, eliminar', cancelButtonText:'Cancelar' })
+    .then(res=>{
+      if(res.isConfirmed){
+        showLoading();
+        fetch(`${API_URL}?action=deletePast`)
+          .then(r=>r.json())
+          .then(json=>{
+            if(json.ok){ Swal.fire({icon:'success',title:'Citas pasadas eliminadas',timer:1200,showConfirmButton:false}); fetchCitasYRender(); }
+            else Swal.fire({icon:'error',title:'Error al eliminar'});
+          })
+          .finally(()=>hideLoading());
+      }
+    });
+  }
+});
+
+
+
+
+
+</script>
+</body>
+</html>
