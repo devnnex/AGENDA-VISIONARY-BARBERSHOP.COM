@@ -1,0 +1,11 @@
+node_modules/
+.env
+.env.*
+!.env.example
+.clasp.json
+*service-account*.json
+test-results/
+playwright-report/
+.DS_Store
+Thumbs.db
+.tools/

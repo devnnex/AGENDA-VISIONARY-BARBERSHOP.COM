@@ -1,567 +1,482 @@
-/* app.js
-   Demo booking UI logic (mobile-first)
-   - mock data for services / collaborators and availability
-   - add to cart, pager for services (pages of 6)
-   - cart drawer with select barber, date scroller and hours by morning/afternoon/night
-*/
-
-const SERVICES_PER_PAGE = 6;
-const API_URL = "https://script.google.com/macros/s/AKfycbxN-raPN_gpaikjWBqBpx6IGpWJ-UqNY3Edb3HHUk_pCcKEc9R64Ozsjd669oUKg9Q2/exec";
-
-/* ---------- MOCK DATA (edítalo según necesites) ---------- */
-
-const services = [
-  { id: 's1', title: 'MANICURA TRADICIONAL', desc: 'Limpieza, limado y esmaltado clásico para manos perfectas.', price: 25000, time: 40, category: 'servicio_clasico', popular: true },
-  { id: 's2', title: 'SPA DE MANOS Y PIES', desc: 'Exfoliación, hidratación y masaje relajante con productos naturales.', price: 35000, time: 50, category: 'premium', popular: true, img: true },
-  { id: 's3', title: 'PEDICURA PROFESIONAL', desc: 'Corte, limpieza y esmaltado con acabado duradero.', price: 30000, time: 45, category: 'servicio_clasico' },
-  { id: 's4', title: 'UÑAS ACRÍLICAS', desc: 'Aplicación completa con forma y largo personalizado.', price: 60000, time: 90, category: 'premium' },
-  { id: 's5', title: 'COLOR Y BRILLO', desc: 'Tintura completa, matizante y peinado final.', price: 70000, time: 75, category: 'premium' },
-  { id: 's6', title: 'CEPILLADO EXPRESS', desc: 'Cepillado rápido con acabado natural.', price: 25000, time: 25, category: 'servicio_clasico' },
-  { id: 's7', title: 'TRATAMIENTO CAPILAR', desc: 'Hidratación y reparación profunda del cabello.', price: 38000, time: 40, category: 'premium' },
-  { id: 's8', title: 'MAQUILLAJE PROFESIONAL', desc: 'Maquillaje completo para eventos o sesiones fotográficas.', price: 80000, time: 60, category: 'premium' },
-];
-
-
-const collaborators = [
-  { id:'c1', name:'Lady Barber', avatar:'images/barbero2.png' },
-  { id:'c2', name:'Camilo', avatar:'images/barbero1.jpg' },
-  { id:'c3', name:'Juan', avatar:'images/barbero3.png' },
-];
-
-/* ---------- Helpers ---------- */
-function formatCurrency(n){
-  return '$ ' + (n).toLocaleString('es-CO');
-}
-
-function pad(n){ return n < 10 ? '0'+n : ''+n; }
-function dateToYMD(d){ 
-  if (!d) return "";
-  // Usamos getDate(), getMonth() y getFullYear() directamente en local
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`; // YYYY-MM-DD local
-}
-
-
-/* ---------- Application State ---------- */
-let state = {
-  filtered: services.slice(),
-  page: 1,
-  pageCount: 1,
-  cart: [], // {serviceId, qty, serviceObj}
-  selectedCollaborator: null,
-  selectedDate: null,
-  selectedTime: null,
-};
-
-/* ---------- Rendering services with pagination ---------- */
-function renderServices(){
-  const list = document.getElementById('services-list');
-  const search = document.getElementById('search').value.trim().toLowerCase();
-  const activeCat = document.querySelector('.pill.active')?.dataset.cat || 'all';
-
-  // filter
-  state.filtered = services.filter(s=>{
-    if(activeCat!=='all' && s.category !== activeCat) return false;
-    if(!search) return true;
-    return (s.title + ' ' + (s.desc||'')).toLowerCase().includes(search);
-  });
-
-  state.pageCount = Math.max(1, Math.ceil(state.filtered.length / SERVICES_PER_PAGE));
-  if(state.page > state.pageCount) state.page = state.pageCount;
-
-  const start = (state.page-1) * SERVICES_PER_PAGE;
-  const slice = state.filtered.slice(start, start + SERVICES_PER_PAGE);
-
-  list.innerHTML = '';
-  for(const s of slice){
-    const card = document.createElement('article');
-    card.className = 'card';
-    card.innerHTML = `
-      <div class="meta">
-        <span class="badge">${s.popular?'<span>🔥 POPULAR</span>':''}</span>
-        <div class="time">${s.time} min</div>
-      </div>
-      <div class="title">${s.title}</div>
-      <div class="desc">${s.desc ? s.desc.replace(/\n/g,'<br>') : ''}</div>
-      <div class="price-row">
-        <div>
-          <div style="font-size:12px;color:var(--muted);margin-top:8px">Price</div>
-          <div class="price">${formatCurrency(s.price)}</div>
-        </div>
-        <div>
-          <button class="add-btn" data-id="${s.id}">Añadir</button>
-        </div>
-      </div>
-    `;
-    list.appendChild(card);
-  }
-
-  // pager UI
-  document.getElementById('page-indicator').textContent = `${state.page} / ${state.pageCount}`;
-  document.getElementById('prev-page').disabled = state.page <= 1;
-  document.getElementById('next-page').disabled = state.page >= state.pageCount;
-
-  // bind add buttons
-  list.querySelectorAll('.add-btn').forEach(b=>{
-    b.onclick = () => addToCart(b.dataset.id);
-  });
-}
-
-/* ---------- Cart logic ---------- */
-function addToCart(serviceId){
-  const existing = state.cart.find(c=>c.serviceId===serviceId);
-  if(existing){
-    existing.qty++;
-  } else {
-    const service = services.find(s=>s.id===serviceId);
-    state.cart.push({serviceId:serviceId, qty:1, serviceObj:service});
-  }
-  renderCart();
-}
-
-function removeFromCart(serviceId){
-  state.cart = state.cart.filter(c=>c.serviceId!==serviceId);
-  renderCart();
-}
-
-function changeQty(serviceId, delta){
-  const item = state.cart.find(c=>c.serviceId===serviceId);
-  if(!item) return;
-  item.qty += delta;
-  if(item.qty<=0) removeFromCart(serviceId);
-  renderCart();
-}
-
-function renderCart(){
-  const container = document.getElementById('cart-contents');
-  const cartCount = document.getElementById('cart-count');
-  const nextBtn = document.getElementById('next-step');
-
-  container.innerHTML = '';
-
-  if(state.cart.length === 0){
-    container.innerHTML = '<p class="empty">Tu carrito está vacío</p>';
-    cartCount.textContent = '0';
-    nextBtn.classList.add('disabled');
-    return;
-  } else {
-    nextBtn.classList.remove('disabled'); // habilitado si hay servicios
-  }
-
-  let total = 0;
-  const list = document.createElement('div');
-  list.className = 'cart-list';
-
-  for(const item of state.cart){
-    const s = item.serviceObj;
-    total += s.price * item.qty;
-
-    const row = document.createElement('div');
-    row.className = 'cart-row';
-    row.innerHTML = `
-      <div class="cart-info">
-        <div class="cart-title">${s.title}</div>
-        <div class="cart-sub">${formatCurrency(s.price)} x ${item.qty}</div>
-      </div>
-      <div class="cart-actions">
-        <button class="qty-btn" data-action="dec" data-id="${s.id}">-</button>
-        <span class="qty">${item.qty}</span>
-        <button class="qty-btn" data-action="inc" data-id="${s.id}">+</button>
-        <button class="remove-btn" data-id="${s.id}">✕</button>
-      </div>
-    `;
-    list.appendChild(row);
-  }
-
-  container.appendChild(list);
-
-  const totalRow = document.createElement('div');
-  totalRow.className = 'cart-total';
-  totalRow.innerHTML = `<strong>Total:</strong> ${formatCurrency(total)}`;
-  container.appendChild(totalRow);
-
-  cartCount.textContent = state.cart.reduce((sum, c) => sum + c.qty, 0);
-  cartCount.classList.add("bump");
-  setTimeout(() => cartCount.classList.remove("bump"), 300);
-
-  // bind qty & remove
-  container.querySelectorAll('.qty-btn').forEach(btn=>{
-    btn.onclick = ()=> changeQty(btn.dataset.id, btn.dataset.action==='inc'?1:-1);
-  });
-  container.querySelectorAll('.remove-btn').forEach(btn=>{
-    btn.onclick = ()=> removeFromCart(btn.dataset.id);
-  });
-}
-
-/* ---------- Pagination controls ---------- */
-document.getElementById('prev-page').addEventListener('click', ()=>{
-  if(state.page>1) state.page--;
-  renderServices();
-});
-document.getElementById('next-page').addEventListener('click', ()=>{
-  if(state.page < state.pageCount) state.page++;
-  renderServices();
-});
-
-/* ---------- Filters ---------- */
-document.querySelectorAll('.pill').forEach(p=>{
-  p.addEventListener('click', e=>{
-    document.querySelectorAll('.pill').forEach(x=>x.classList.remove('active'));
-    p.classList.add('active');
-    state.page = 1;
-    renderServices();
-  });
-});
-
-/* ---------- Init ---------- */
-document.getElementById('search').addEventListener('input', ()=>{
-  state.page = 1;
-  renderServices();
-});
-
-renderServices();
-renderCart();
-
-// Toggle drawer
-document.getElementById('cart-toggle').addEventListener('click', ()=>{
-  document.getElementById('drawer').classList.add('open');
-});
-document.getElementById('drawer-close').addEventListener('click', ()=>{
-  document.getElementById('drawer').classList.remove('open');
-});
-
-// Click en Next Pasar al siguiente paso (interfaz de reserva)
-document.getElementById('next-step').addEventListener('click', () => {
-  if (state.cart.length === 0) return;
-
-  // 🔹 lógica de navegación inteligente
-  if (state.selectedCollaborator && state.selectedDate && state.selectedTime) {
-    // ya llenó todo el booking -> vamos al formulario de cliente
-    renderClientForm();
-  } else {
-    // todavía falta completar algo -> volvemos al booking step
-    renderBookingStep();
-  }
-});
-
-/* ---------- Booking Step ---------- */
-function renderBookingStep() {
-  const container = document.getElementById('cart-contents');
-  container.innerHTML = '';
-
-  // 🔹 Botón volver a servicios
-  const backBtn = document.createElement('button');
-  backBtn.textContent = '← Volver a Servicios';
-  backBtn.className = 'back-btn';
-  backBtn.onclick = () => renderCart(); // vuelve al paso anterior
-  container.appendChild(backBtn);
-
-  const title = document.createElement('h3');
-  title.textContent = 'Selecciona fecha y hora';
-  container.appendChild(title);
-
-  // 🔹 Lista de barberos
-  const barberRow = document.createElement('div');
-  barberRow.className = 'barber-list';
-
-  collaborators.forEach(c => {
-    const card = document.createElement('div');
-    card.className = 'barber-card';
-    card.innerHTML = `
-      <img src="${c.avatar}" alt="${c.name}">
-      <div class="name">${c.name}</div>
-    `;
-
-    // 🚩 Resaltar si ya estaba seleccionado
-    if (state.selectedCollaborator === c.id) {
-      card.classList.add('selected');
-    }
-
-    card.onclick = () => {
-      document.querySelectorAll('.barber-card').forEach(b => b.classList.remove('selected'));
-      card.classList.add('selected');
-      state.selectedCollaborator = c.id;
-
-      // resetear hora al cambiar de barbero
-      state.selectedTime = null;
-
-      if (state.selectedDate) {
-        renderHours(state.selectedDate);
-      }
-    };
-    barberRow.appendChild(card);
-  });
-  container.appendChild(barberRow);
-
-  // 🔹 Carrusel de fechas con flechas
-  let dateOffset = 0;
-  const datesRow = document.createElement('div');
-  datesRow.className = 'dates-row-wrapper';
-  datesRow.innerHTML = `
-    <button class="date-nav" id="prev-date">◀</button>
-    <div class="dates-row" id="dates-container"></div>
-    <button class="date-nav" id="next-date">▶</button>
-  `;
-  container.appendChild(datesRow);
-
-  
-
-  function renderDates() {
-    const datesContainer = document.getElementById('dates-container');
-    datesContainer.innerHTML = '';
-
-    const today = new Date();
-  for (let i = 0; i < 7; i++) {
-  const d = new Date(today);
-  d.setDate(today.getDate() + i + dateOffset);
-
-  // ❌ Saltar los domingos (getDay() === 0)
-  if (d.getDay() === 0) continue;
-
-  const btn = document.createElement('button');
-  btn.className = 'date-btn';
-  btn.textContent = d.toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' });
-
-  if (state.selectedDate && dateToYMD(state.selectedDate) === dateToYMD(d)) {
-    btn.classList.add('active');
-  }
-
-  const nextBtn = document.getElementById("next-step");
-  if (nextBtn) nextBtn.style.display = "block";
-
-  btn.onclick = () => {
-    document.querySelectorAll('.date-btn').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    state.selectedDate = d;
-    state.selectedTime = null;
-
-    if (state.selectedCollaborator) {
-      renderHours(d);
-    }
+(() => {
+  "use strict";
+  const V = window.Visionary,
+    $ = (id) => document.getElementById(id),
+    esc = V.escape;
+  const saved = V.storage.get("cart", []);
+  const state = {
+    cart: Array.isArray(saved)
+      ? saved.filter(
+          (x) =>
+            V.services.some((s) => s.id === x.id) &&
+            Number.isInteger(x.qty) &&
+            x.qty > 0 &&
+            x.qty <= 10,
+        )
+      : [],
+    favorites: new Set(V.storage.get("favorites", [])),
+    page: 1,
+    category: "all",
+    step: 0,
+    professional: null,
+    date: V.today(),
+    time: null,
+    professionals: [],
+    busy: false,
+    name: "",
+    phone: "",
+    requestId: null,
   };
-
-  datesContainer.appendChild(btn);
-}
-
-    // Bloquear volver atrás del día de hoy
-    document.getElementById('prev-date').disabled = dateOffset <= 0;
+  let availabilityVersion = 0,
+    returnFocus = null;
+  const items = () =>
+    state.cart.map((x) => ({
+      ...x,
+      service: V.services.find((s) => s.id === x.id),
+    }));
+  const total = () => items().reduce((n, x) => n + x.service.price * x.qty, 0);
+  const duration = () =>
+    items().reduce((n, x) => n + x.service.time * x.qty, 0);
+  function persistCart() {
+    V.storage.set("cart", state.cart);
+    $("cart-count").textContent = state.cart.reduce((n, x) => n + x.qty, 0);
+    $("cart-total").textContent = V.money(total());
+    $("total-duration").textContent = duration() + " min de servicio";
   }
-
-  document.getElementById('prev-date').onclick = () => {
-    if (dateOffset > 0) {
-      dateOffset -= 7;
-      renderDates();
+  function renderServices() {
+    const q = $("search").value.toLocaleLowerCase("es").trim();
+    const filtered = V.services.filter(
+      (s) =>
+        (state.category === "all" ||
+          (state.category === "favorites"
+            ? state.favorites.has(s.id)
+            : s.category === state.category)) &&
+        `${s.title} ${s.desc}`.toLocaleLowerCase("es").includes(q),
+    );
+    const pages = Math.max(1, Math.ceil(filtered.length / 6));
+    state.page = Math.min(state.page, pages);
+    $("service-total").textContent = filtered.length + " servicios";
+    $("services-list").innerHTML =
+      filtered
+        .slice((state.page - 1) * 6, state.page * 6)
+        .map(
+          (s, i) =>
+            `<article class="service-card"><img class="service-image" src="${s.image}" alt="${esc(s.title)}" width="400" height="260" loading="${i < 2 ? "eager" : "lazy"}" decoding="async">${s.popular ? '<span class="popular-badge">LOS FAVORITOS</span>' : ""}<button class="favorite-btn" data-favorite="${s.id}" aria-label="Guardar ${esc(s.title)} en favoritos" aria-pressed="${state.favorites.has(s.id)}">${state.favorites.has(s.id) ? "♥" : "♡"}</button><div class="service-copy"><h3>${esc(s.title)}</h3><p>${esc(s.desc)}</p><div class="service-bottom"><div class="service-price">${V.money(s.price)}<small>◷ ${s.time} min</small></div><button class="add-btn" data-add="${s.id}" aria-label="Añadir ${esc(s.title)}">+</button></div></div></article>`,
+        )
+        .join("") ||
+      '<div class="empty-state"><span class="empty-symbol">♡</span><strong>No hay servicios aquí todavía</strong>Prueba otra búsqueda o guarda tus favoritos.</div>';
+    $("page-indicator").textContent = state.page + " / " + pages;
+    $("prev-page").disabled = state.page === 1;
+    $("next-page").disabled = state.page === pages;
+  }
+  function resetSelection() {
+    state.time = null;
+    state.requestId = null;
+    availabilityVersion++;
+  }
+  function changeQuantity(id, delta) {
+    if (state.busy) return;
+    let item = state.cart.find((x) => x.id === id);
+    if (!item && delta > 0) {
+      item = { id, qty: 0 };
+      state.cart.push(item);
     }
-  };
-  document.getElementById('next-date').onclick = () => {
-    dateOffset += 7;
-    renderDates();
-  };
-
-  
- 
-
-
-  renderDates();
-
-  // 🔹 Contenedor de horas
-  const hoursContainer = document.createElement('div');
-  hoursContainer.id = 'hours-container';
-  container.appendChild(hoursContainer);
-
-  // 🔹 Función render horas
-  async function renderHours(date) {
-    if (!state.selectedCollaborator) return;
-
-    const barberId = state.selectedCollaborator;
-    const dateKey = dateToYMD(date);
-
-    hoursContainer.innerHTML = '<h4>Horas disponibles:</h4>';
-
-    // loader
-    const grid = document.createElement('div');
-    grid.className = 'hours-grid';
-    grid.innerHTML = '<p>Cargando horarios...</p>';
-    hoursContainer.appendChild(grid);
-
-    try {
-      const res = await fetch(`${API_URL}?barbero=${barberId}&fecha=${dateKey}`);
-      const data = await res.json();
-
-      state.selectedBarberWhatsapp = data.whatsapp || null;
-      data.slots = [...new Set(data.slots.filter(s => !!s))]; // limpia duplicados y vacíos
-
-      grid.innerHTML = '';
-
-      if (data.slots.length === 0) {
-        grid.innerHTML = '<p>No hay horas disponibles</p>';
-      } else {
-        data.slots.forEach(t => {
-          const slotBtn = document.createElement('button');
-          slotBtn.className = 'slot';
-          slotBtn.textContent = t;
-
-          // 🚩 Resaltar si ya estaba seleccionada
-          if (state.selectedTime && state.selectedTime === t) {
-            slotBtn.classList.add('selected');
-          }
-
-          slotBtn.onclick = () => {
-            document.querySelectorAll('.slot').forEach(s => s.classList.remove('selected'));
-            slotBtn.classList.add('selected');
-            state.selectedTime = t;
-          };
-          grid.appendChild(slotBtn);
-        });
-      }
-    } catch (err) {
-      grid.innerHTML = '<p>Error cargando horarios</p>';
+    if (!item) return;
+    item.qty = Math.min(10, item.qty + delta);
+    state.cart = state.cart.filter((x) => x.qty > 0);
+    resetSelection();
+    persistCart();
+    if (!$("drawer").hidden) {
+      state.step = 0;
+      renderStep();
     }
   }
-
-  // 🚩 Renderizar horas si ya hay fecha + barbero seleccionados
-  if (state.selectedCollaborator && state.selectedDate) {
-    renderHours(state.selectedDate);
+  function openDrawer() {
+    returnFocus = document.activeElement;
+    $("drawer").hidden = false;
+    $("drawer-backdrop").hidden = false;
+    document.body.classList.add("is-locked");
+    $("main").inert = true;
+    document.querySelector(".bottom-nav").inert = true;
+    renderStep();
+    $("drawer-close").focus();
   }
-}
-
-
-
-
-
-
-/* ---------- Client Info Step ---------- */ 
-function renderClientForm() {
-  const container = document.getElementById('cart-contents');
-  container.innerHTML = '';
-
-  // 👀 Ocultar el botón continuar si existe
-  const nextBtn = document.getElementById("next-step");
-  if (nextBtn) nextBtn.style.display = "none";
-
-  // 🔙 Botón volver
-  const backBtn = document.createElement("button");
-  backBtn.className = "back-btn";
-  backBtn.textContent = "← Volver al carrito";
-  backBtn.onclick = () => renderBookingStep();
-  container.appendChild(backBtn);
-
-  const title = document.createElement('h3');
-  title.textContent = 'Tus datos de contacto';
-  container.appendChild(title);
-
-  const form = document.createElement('div');
-  form.className = 'client-form';
-  form.innerHTML = `
-    <label>Nombre completo</label>
-    <input type="text" id="client-name" placeholder="Tu nombre" required>
-
-    <label>Teléfono</label>
-    <input type="tel" id="client-phone" placeholder="Tu número" required>
-  `;
-  container.appendChild(form);
-
-  // 🔹 ÚNICO botón: Finalizar y Confirmar
-  const confirmBtn = document.createElement('button');
-  confirmBtn.className = 'confirm-btn';
-  confirmBtn.textContent = 'Finalizar y Confirmar';
-  confirmBtn.type = "button";
-  confirmBtn.onclick = async () => {
-    const name = document.getElementById('client-name').value.trim();
-    const phone = document.getElementById('client-phone').value.trim();
-    if (!name || !phone) {
-      alert('Por favor completa tus datos');
+  function closeDrawer() {
+    if (state.busy) {
+      V.toast("Estamos confirmando tu reserva. Espera un momento.");
       return;
     }
-
-
-
-    confirmBtn.disabled = true;
-    confirmBtn.textContent = "Agendando...";
-
-    function resetApp(){
-      state.cart = [];
-      state.selectedCollaborator = null;
-      state.selectedDate = null;
-      state.selectedTime = null;
-      state.page = 1;
-      renderServices();
-      renderCart();
-    }
-
+    $("drawer").hidden = true;
+    $("drawer-backdrop").hidden = true;
+    document.body.classList.remove("is-locked");
+    $("main").inert = false;
+    document.querySelector(".bottom-nav").inert = false;
+    returnFocus?.focus();
+  }
+  function renderStep() {
+    $("drawer-title").textContent = [
+      "Mi reserva",
+      "Elige tu momento",
+      "Casi listo",
+      "¡Ya tienes cita!",
+    ][state.step];
+    $("step-label").textContent = [
+      "TU SELECCIÓN",
+      "PROFESIONAL Y HORARIO",
+      "TUS DATOS",
+      "RESERVA CONFIRMADA",
+    ][state.step];
+    $("drawer-back").hidden = state.step === 0 || state.step === 3;
+    document
+      .querySelectorAll(".booking-progress span")
+      .forEach((x, i) => x.classList.toggle("active", i <= state.step));
+    document.querySelector(".drawer-footer").hidden = state.step === 3;
+    $("next-step").textContent =
+      ["Elegir profesional →", "Continuar →", "Confirmar mi reserva →"][
+        state.step
+      ] || "";
+    $("next-step").disabled =
+      state.busy ||
+      !state.cart.length ||
+      (state.step === 1 && (!state.professional || !state.time));
+    if (state.step === 0) renderCart();
+    if (state.step === 1) renderBooking();
+    if (state.step === 2) renderClient();
+    persistCart();
+  }
+  function renderCart() {
+    $("cart-contents").innerHTML = state.cart.length
+      ? items()
+          .map(
+            (x) =>
+              `<article class="cart-item"><img src="${x.service.image}" alt="" width="64" height="78"><div class="cart-item-info"><h3>${esc(x.service.title)}</h3><p>${V.money(x.service.price)} · ${x.service.time} min</p><div class="quantity"><button data-quantity="${x.id}" data-delta="-1" aria-label="Reducir ${esc(x.service.title)}">−</button><span>${x.qty}</span><button data-quantity="${x.id}" data-delta="1" aria-label="Aumentar ${esc(x.service.title)}" ${x.qty >= 10 ? "disabled" : ""}>+</button><button class="remove" data-remove="${x.id}">Quitar</button></div></div></article>`,
+          )
+          .join("") +
+        '<p class="inline-notice">Selecciona tus servicios y después elige al profesional y un horario disponible. El pago se realiza en el estudio.</p>'
+      : '<div class="empty-state"><span class="empty-symbol">✂</span><strong>Tu próximo look empieza aquí</strong>Añade un servicio para reservar.</div>';
+  }
+  let catalogPromise;
+  async function loadProfessionals() {
+    if (state.professionals.length) return;
+    if (!catalogPromise)
+      catalogPromise = V.api("catalog")
+        .then((r) => {
+          state.professionals = r.professionals;
+          return r;
+        })
+        .finally(() => {
+          catalogPromise = null;
+        });
+    return catalogPromise;
+  }
+  async function renderBooking() {
+    $("cart-contents").innerHTML =
+      '<p class="note"><span class="loading-dot"></span> Consultando profesionales…</p>';
     try {
-      const res = await fetch(API_URL, {
-        method: "POST",
-        mode:"no-cors",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "agendar",
-          name,
-          phone,
-          barber: state.selectedCollaborator,
-          date: dateToYMD(state.selectedDate),
-          time: state.selectedTime,
-          services: state.cart.map(c => c.serviceObj.title),
-        }),
-      });
-
-      const result = await res.json();
-      if (result.success) {
-        alert("Error de conexión. Intenta nuevamente");
-      } else {
-        alert("❌ Error al agendar la cita.");
-      }
+      await loadProfessionals();
     } catch (e) {
-      Swal.fire({
-        title: '🎉 ¡Cita Agendada!',
-        html: `
-          <p style="font-size:16px;color:#444">
-            Tu cita fue registrada exitosamente.<br>
-            <b>Te esperamos en la barbería</b> 💈
-          </p>
-        `,
-        icon: 'success',
-        confirmButtonText: 'Aceptar',
-        confirmButtonColor: '#3085d6',
-        background: '#f9f9f9',
-        backdrop: `rgba(0,0,0,0.5)`,
-        timer: 4000,
-        timerProgressBar: true
+      if (state.step === 1) {
+        $("cart-contents").innerHTML =
+          `<p class="error-text">${esc(e.message)}</p><button class="button outline" id="retry-professionals">Reintentar</button>`;
+        $("retry-professionals").onclick = renderBooking;
+      }
+      return;
+    }
+    if (state.step !== 1) return;
+    $("cart-contents").innerHTML =
+      `<h3 class="step-heading">¿Con quién te atendemos?</h3><div class="professional-list">${state.professionals.map((p) => `<button class="professional ${p.id === state.professional ? "selected" : ""}" data-professional="${esc(p.id)}" aria-pressed="${p.id === state.professional}"><span class="avatar">${esc(p.name.charAt(0))}</span><span>${esc(p.name)}</span></button>`).join("") || '<p class="note">No hay profesionales disponibles en este momento.</p>'}</div><label class="field">Elige una fecha<input type="date" id="booking-date" min="${V.today()}" value="${state.date}"></label><h3 class="step-heading">Un momento para ti</h3><div id="hours-container"><p class="note">Selecciona un profesional para ver sus horarios.</p></div>`;
+    $("booking-date").onchange = (e) => {
+      state.date = e.target.value;
+      resetSelection();
+      loadHours();
+    };
+    if (state.professional) loadHours();
+  }
+  async function loadHours() {
+    const version = ++availabilityVersion;
+    state.time = null;
+    $("next-step").disabled = true;
+    const container = $("hours-container");
+    if (!container) return;
+    if (!state.professional || !state.date) return;
+    if (state.date < V.today()) {
+      container.innerHTML =
+        '<p class="error-text">Elige hoy o una fecha futura.</p>';
+      return;
+    }
+    container.innerHTML =
+      '<p class="note"><span class="loading-dot"></span> Buscando horarios disponibles…</p>';
+    try {
+      const r = await V.api("availability", {
+        professionalId: state.professional,
+        date: state.date,
+        items: state.cart,
       });
-
-      const fechaBonita = state.selectedDate.toLocaleDateString('es-CO', { 
-        weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' 
+      if (version !== availabilityVersion || state.step !== 1) return;
+      container.innerHTML = r.slots.length
+        ? `<div class="hours-grid">${r.slots.map((t) => `<button class="slot" data-time="${esc(t)}">${esc(V.timeLabel(t))}</button>`).join("")}</div><p class="note">Los horarios contemplan los ${duration()} minutos de tus servicios.</p>`
+        : '<p class="inline-notice">No hay horarios disponibles para estos servicios en esta fecha. Prueba otro día o profesional.</p>';
+    } catch (e) {
+      if (version === availabilityVersion && state.step === 1) {
+        container.innerHTML = `<p class="error-text">${esc(e.message)}</p><button class="button outline" id="retry-hours">Reintentar</button>`;
+        $("retry-hours").onclick = loadHours;
+      }
+    }
+  }
+  function renderClient() {
+    const p = state.professionals.find((p) => p.id === state.professional);
+    $("cart-contents").innerHTML =
+      `<div class="summary"><strong>Tu próxima visita</strong><p>${esc(
+        items()
+          .map((x) => x.service.title + (x.qty > 1 ? " × " + x.qty : ""))
+          .join(", "),
+      )}</p><p>${esc(p?.name)} · ${esc(V.dateLabel(state.date))}<br><strong>${esc(V.timeLabel(state.time))}</strong> · ${duration()} min</p></div><form id="client-form"><label class="field">Nombre completo<input id="client-name" name="name" autocomplete="name" minlength="2" maxlength="80" placeholder="¿Cómo te llamas?" value="${esc(state.name)}" required></label><label class="field">Teléfono / WhatsApp<input id="client-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" pattern="[+0-9 ()-]{10,20}" placeholder="300 123 4567" value="${esc(state.phone)}" required></label><p class="note">Usaremos estos datos para gestionar y confirmar tu cita. El pago se realiza en el estudio. Te recomendamos llegar 15–30 minutos antes.</p><button type="submit" hidden>Confirmar</button><p id="booking-error" class="error-text" role="alert"></p></form>`;
+    $("client-name").oninput = (e) => {
+      state.name = e.target.value;
+      state.requestId = null;
+    };
+    $("client-phone").oninput = (e) => {
+      state.phone = e.target.value;
+      state.requestId = null;
+    };
+    $("client-form").onsubmit = (e) => {
+      e.preventDefault();
+      confirmBooking();
+    };
+  }
+  async function confirmBooking() {
+    if (state.busy || !$("client-form").reportValidity()) return;
+    const name = state.name.trim(),
+      phone = state.phone.replace(/\D/g, "");
+    if (name.length < 2 || phone.length < 10 || phone.length > 15) {
+      $("booking-error").textContent =
+        "Revisa tu nombre y tu número de teléfono.";
+      return;
+    }
+    state.busy = true;
+    state.requestId ??= crypto.randomUUID();
+    $("next-step").disabled = true;
+    $("next-step").textContent = "Confirmando tu cita…";
+    try {
+      const r = await V.api("book", {
+        requestId: state.requestId,
+        name,
+        phone,
+        professionalId: state.professional,
+        date: state.date,
+        time: state.time,
+        items: state.cart,
       });
-
-      const barber = collaborators.find(c => c.id === state.selectedCollaborator) || { name: "No especificado" };
-      const msg = encodeURIComponent(
-        `Hola, soy ${name}. Ya reservé mi cita:\n` +
-        `📌 Servicio(s): ${state.cart.map(c => c.serviceObj.title).join(', ')}\n` +
-        `👨‍🦱 Barbero: ${barber.name}\n` +
-        `📅 Fecha: ${fechaBonita}\n` +
-        `⏰ Hora: ${state.selectedTime}\n` +
-        `📞 Tel: ${phone}`
-      );
-
-      const whatsapp = state.selectedBarberWhatsapp;
-
-      resetApp();
-
-      setTimeout(() => {
-        window.location.href = `https://wa.me/${whatsapp}?text=${msg}`;
-      }, 100);
+      const p = state.professionals.find((p) => p.id === state.professional);
+      const msg = `Hola, soy ${name}. Mi cita en Visionary quedó registrada.\nServicios: ${items()
+        .map((x) => x.service.title + " × " + x.qty)
+        .join(
+          ", ",
+        )}\nProfesional: ${p.name}\nFecha: ${V.dateLabel(state.date)}\nHora: ${V.timeLabel(state.time)}\nReserva: ${r.booking.id}`;
+      state.step = 3;
+      renderStep();
+      $("cart-contents").innerHTML =
+        `<div class="confirmation"><div class="success-mark">✓</div><p class="eyebrow">TU ESTILO YA TIENE FECHA</p><h3>¡Nos vemos pronto,<br>${esc(name.split(" ")[0])}!</h3><p>Tu cita con <strong>${esc(p.name)}</strong><br>${esc(V.dateLabel(state.date))}<br><strong>${esc(V.timeLabel(state.time))}</strong></p><p class="note">Reserva ${esc(r.booking.id)}</p>${r.whatsapp ? `<a class="button red" target="_blank" rel="noopener noreferrer" href="https://wa.me/${encodeURIComponent(r.whatsapp)}?text=${encodeURIComponent(msg)}">Compartir por WhatsApp ↗</a>` : ""}<br><button class="button outline" id="finish-booking">Volver al inicio</button></div>`;
+      state.cart = [];
+      persistCart();
+      celebrate();
+      $("finish-booking").onclick = () => {
+        state.step = 0;
+        state.professional = null;
+        state.time = null;
+        state.name = "";
+        state.phone = "";
+        state.requestId = null;
+        closeDrawer();
+      };
+    } catch (e) {
+      $("booking-error").textContent = e.message;
+      if (e.code === "SLOT_TAKEN") {
+        state.time = null;
+        state.requestId = null;
+        state.step = 1;
+        renderStep();
+        V.toast("Ese horario acaba de ocuparse. Elige otro.");
+      }
     } finally {
-      confirmBtn.disabled = false;
-      confirmBtn.textContent = "Finalizar y Confirmar";
+      state.busy = false;
+      $("next-step").disabled = state.step === 1 && !state.time;
+      $("next-step").textContent =
+        state.step === 1 ? "Continuar →" : "Confirmar mi reserva →";
+    }
+  }
+  function celebrate() {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const canvas = $("confetti"),
+      ctx = canvas.getContext("2d");
+    const ratio = Math.min(devicePixelRatio, 2);
+    canvas.width = innerWidth * ratio;
+    canvas.height = innerHeight * ratio;
+    ctx.scale(ratio, ratio);
+    const pieces = Array.from({ length: 110 }, () => ({
+      x: innerWidth / 2,
+      y: innerHeight * 0.6,
+      vx: (Math.random() - 0.5) * 17,
+      vy: -Math.random() * 14 - 4,
+      color: ["#c4001d", "#e5c991", "#1c1c1a", "#f36c78"][
+        Math.floor(Math.random() * 4)
+      ],
+      r: Math.random() * 6 + 3,
+      angle: Math.random() * 6,
+    }));
+    const start = performance.now();
+    let last = start;
+    function frame(now) {
+      const dt = Math.min((now - last) / 16.67, 2);
+      last = now;
+      ctx.clearRect(0, 0, innerWidth, innerHeight);
+      pieces.forEach((p) => {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vy += 0.18 * dt;
+        p.angle += 0.08 * dt;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.angle);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.r / 2, -p.r / 2, p.r, p.r * 0.6);
+        ctx.restore();
+      });
+      if (now - start < 3400) requestAnimationFrame(frame);
+      else ctx.clearRect(0, 0, innerWidth, innerHeight);
+    }
+    requestAnimationFrame(frame);
+  }
+  function selectView(view) {
+    document.querySelectorAll("[data-view]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.view === view);
+      b.setAttribute("aria-pressed", b.dataset.view === view);
+    });
+    ["services", "details", "reviews"].forEach(
+      (x) => ($(x + "-view").hidden = x !== view),
+    );
+  }
+  document.querySelector(".section-tabs").onclick = (e) => {
+    const b = e.target.closest("[data-view]");
+    if (b) selectView(b.dataset.view);
+  };
+  document.querySelector(".category-list").onclick = (e) => {
+    const b = e.target.closest("[data-category]");
+    if (!b) return;
+    state.category = b.dataset.category;
+    state.page = 1;
+    document
+      .querySelectorAll(".category")
+      .forEach((x) => x.classList.toggle("active", x === b));
+    renderServices();
+  };
+  $("services-list").onclick = (e) => {
+    const add = e.target.closest("[data-add]"),
+      fav = e.target.closest("[data-favorite]");
+    if (add) {
+      changeQuantity(add.dataset.add, 1);
+      V.toast("Servicio añadido a tu reserva");
+    }
+    if (fav) {
+      const id = fav.dataset.favorite;
+      state.favorites.has(id)
+        ? state.favorites.delete(id)
+        : state.favorites.add(id);
+      V.storage.set("favorites", [...state.favorites]);
+      renderServices();
     }
   };
-  container.appendChild(confirmBtn);
-
-  const note = document.createElement("p");
-  note.innerHTML = `Recuerda estar en camino <span style="color:#2bbf4c;font-weight:bold;">15-30 minutos</span> antes`;
-  note.style.marginTop = "12px";
-  container.appendChild(note);
-}
-
+  $("search").oninput = () => {
+    state.page = 1;
+    renderServices();
+  };
+  $("prev-page").onclick = () => {
+    state.page--;
+    renderServices();
+  };
+  $("next-page").onclick = () => {
+    state.page++;
+    renderServices();
+  };
+  $("nav-favorites").onclick = () => {
+    selectView("services");
+    document.querySelector('[data-category="favorites"]').click();
+    $("catalog").scrollIntoView({ behavior: "smooth" });
+  };
+  $("cart-toggle").onclick = () => {
+    if (state.step === 3) state.step = 0;
+    openDrawer();
+  };
+  $("drawer-close").onclick = closeDrawer;
+  $("drawer-backdrop").onclick = closeDrawer;
+  $("drawer-back").onclick = () => {
+    if (!state.busy) {
+      state.step = Math.max(0, state.step - 1);
+      availabilityVersion++;
+      renderStep();
+    }
+  };
+  $("next-step").onclick = () => {
+    if (state.busy) return;
+    if (state.step === 2) {
+      $("client-form").requestSubmit();
+      return;
+    }
+    if (state.step === 1 && (!state.professional || !state.time)) return;
+    if (!state.cart.length) return;
+    state.step++;
+    renderStep();
+  };
+  $("cart-contents").onclick = (e) => {
+    if (state.busy) return;
+    const q = e.target.closest("[data-quantity]"),
+      r = e.target.closest("[data-remove]"),
+      p = e.target.closest("[data-professional]"),
+      t = e.target.closest("[data-time]");
+    if (q) changeQuantity(q.dataset.quantity, Number(q.dataset.delta));
+    if (r) {
+      state.cart = state.cart.filter((x) => x.id !== r.dataset.remove);
+      resetSelection();
+      persistCart();
+      renderStep();
+    }
+    if (p) {
+      state.professional = p.dataset.professional;
+      resetSelection();
+      document.querySelectorAll(".professional").forEach((x) => {
+        x.classList.toggle("selected", x === p);
+        x.setAttribute("aria-pressed", x === p);
+      });
+      loadHours();
+    }
+    if (t) {
+      state.time = t.dataset.time;
+      state.requestId = null;
+      document
+        .querySelectorAll(".slot")
+        .forEach((x) => x.classList.toggle("selected", x === t));
+      $("next-step").disabled = false;
+    }
+  };
+  document.addEventListener("keydown", (e) => {
+    if ($("drawer").hidden) return;
+    if (e.key === "Escape") closeDrawer();
+    if (e.key === "Tab") {
+      const focusable = [
+        ...$("drawer").querySelectorAll("button:not(:disabled),input,a[href]"),
+      ].filter((x) => x.getClientRects().length);
+      const first = focusable[0],
+        last = focusable.at(-1);
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  });
+  $("year").textContent = new Date().getFullYear();
+  persistCart();
+  renderServices();
+})();
