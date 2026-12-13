@@ -167,6 +167,7 @@ function environment() {
     Date: Clock,
     console: { log() {}, error() {} },
     SpreadsheetApp: {
+      flush() {},
       openById: () => ({
         getSheetByName: (n) => sheets.get(n),
         insertSheet: (n) => {
@@ -342,6 +343,67 @@ test("owner recovery resets the admin password and invalidates previous sessions
   );
   assert.equal(e.properties.has("INIT_ADMIN_PASSWORD"), false);
 });
+test("owner recovery creates the first chief and requires an exact username afterward", () => {
+  const e = environment();
+  e.sheets.get("Usuarios").deleteRow(2);
+  e.properties.set("INIT_ADMIN_USER", "admin");
+  e.properties.set("INIT_ADMIN_PASSWORD", "First-chief-2026");
+  e.context.resetAdminPassword();
+  assert.equal(e.records("Usuarios").length, 1);
+  assert.equal(e.properties.has("INIT_ADMIN_PASSWORD"), false);
+  const login = e.invoke({
+    action: "login",
+    username: "admin",
+    password: "First-chief-2026",
+  });
+  assert.equal(login.user.role, "admin");
+  e.properties.set("INIT_ADMIN_USER", "otro");
+  e.properties.set("INIT_ADMIN_PASSWORD", "First-chief-updated");
+  assert.throws(() => e.context.resetAdminPassword(), /hoja Usuarios/);
+  assert.equal(e.records("Usuarios").length, 1);
+  assert.equal(e.invoke({ action: "session", token: login.token }).ok, true);
+});
+test("chiefs can create and manage other chiefs without reviving revoked sessions", () => {
+  const e = environment(),
+    token = e.admin(),
+    first = e.invoke({ action: "admins", token }).admins[0],
+    save = (fields) => e.invoke({
+      action: "saveAdmin",
+      token,
+      name: "Jefe nuevo",
+      username: "jefe.nuevo",
+      ...fields,
+    });
+  assert.equal(save({ id: first.id, username: first.username, active: false }).code, "LAST_ADMIN");
+  assert.equal(save({ password: "1234" }).code, "INVALID");
+  const password = "New-chief-password";
+  const created = save({ password });
+  assert.equal(created.ok, true);
+  const second = created.admins.find((a) => a.id === created.id);
+  assert.equal(second.role, "admin");
+  assert.equal(second.active, true);
+  assert.equal("HASH" in second || "SALT" in second || "password" in second, false);
+  assert.equal(save({ password }).ok, false);
+  const secondToken = e.invoke({
+    action: "login",
+    username: second.username,
+    password,
+  }).token;
+  assert.equal(e.invoke({ action: "appointments", token: secondToken }).ok, true);
+  e.properties.set("FIREBASE_SERVICE_ACCOUNT", "{}");
+  e.properties.set("APP_URL", "https://example.com");
+  assert.equal(e.invoke({
+    action: "registerDevice",
+    token: secondToken,
+    deviceToken: "second-chief-device-".repeat(4),
+  }).ok, true);
+  assert.equal(save({ id: second.id, active: false }).ok, true);
+  assert.equal(e.records("Dispositivos").length, 0);
+  assert.equal(e.invoke({ action: "session", token: secondToken }).code, "AUTH");
+  assert.equal(save({ id: second.id, active: true }).ok, true);
+  assert.equal(e.invoke({ action: "session", token: secondToken }).code, "AUTH");
+  assert.equal(e.invoke({ action: "login", username: second.username, password }).ok, true);
+});
 test("migration preserves old appointments and availability and never stores plaintext credentials", () => {
   const e = environment();
   assert.equal(e.records("Citas")[0].ID, "legacy");
@@ -360,9 +422,12 @@ test("unauthenticated callers cannot list or delete private data", () => {
   const e = environment();
   for (const action of [
     "appointments",
+    "saveAppointment",
     "deleteAppointment",
     "deletePast",
     "team",
+    "admins",
+    "saveAdmin",
     "saveProfessional",
   ])
     assert.equal(e.invoke({ action }).code, "AUTH");
@@ -381,6 +446,38 @@ test("duplicate retry returns the saved booking exactly once", () => {
   assert.deepEqual(second.booking, first.booking);
   assert.equal(e.records("Citas").length, 2);
   assert.equal(e.book({ requestId, name: "Changed" }).ok, false);
+});
+test("agenda changes return the saved row, protect existing slots, and support retry", () => {
+  const e = environment(), token = e.admin();
+  const draft = {
+    action: "saveAppointment",
+    token,
+    requestId: crypto.randomUUID(),
+    name: "Cliente nuevo",
+    phone: "3001234567",
+    services: "Corte",
+    professionalId: "c2",
+    date: "2026-12-14",
+    time: "12:00",
+    duration: 45,
+    total: 25000,
+  };
+  const saved = e.invoke(draft);
+  assert.equal(saved.ok, true, saved.error);
+  assert.equal(e.invoke(draft).appointment.id, saved.appointment.id);
+  assert.equal(e.records("Citas").length, 2);
+  assert.equal(e.book({ time: "12:15" }).code, "SLOT_TAKEN");
+  const edited = e.invoke({ ...draft, id: saved.appointment.id, name: "Nombre actualizado", time: "13:00" });
+  assert.equal(edited.ok, true, edited.error);
+  assert.equal(edited.appointment.name, "Nombre actualizado");
+  assert.equal(edited.appointment.time, "13:00");
+  const list = e.invoke({ action: "appointments", token });
+  assert.equal(list.canSaveAppointments, true);
+  assert.equal(list.revision, edited.revision);
+  assert.equal(list.appointments.length, 2);
+  const deleted = e.invoke({ action: "deleteAppointment", token, id: saved.appointment.id });
+  assert.equal(deleted.ok, true);
+  assert.notEqual(deleted.revision, edited.revision);
 });
 test("duration blocks overlapping reservations; adjacent reservations remain available", () => {
   const e = environment();
@@ -442,10 +539,8 @@ test("professional only sees own appointments and cannot administer others", () 
   const result = e.invoke({ action: "appointments", token: login.token });
   assert.equal(result.appointments.length, 1);
   assert.equal(result.appointments[0].id, own.booking.id);
-  assert.equal(
-    e.invoke({ action: "team", token: login.token }).code,
-    "FORBIDDEN",
-  );
+  for (const action of ["team", "admins", "saveAdmin"])
+    assert.equal(e.invoke({ action, token: login.token }).code, "FORBIDDEN");
   assert.equal(
     e.invoke({
       action: "deleteAppointment",

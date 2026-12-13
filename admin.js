@@ -2,15 +2,29 @@
   "use strict";
   const V = window.Visionary,
     $ = (id) => document.getElementById(id),
-    esc = V.escape;
+    esc = V.escape,
+    appointmentDateFormat = new Intl.DateTimeFormat("es-CO", {
+      weekday: "short", day: "numeric", month: "short", year: "numeric",
+      timeZone: "America/Bogota",
+    }),
+    appointmentTimeFormat = new Intl.DateTimeFormat("es-CO", {
+      hour: "numeric", minute: "2-digit", timeZone: "America/Bogota",
+    });
   let session = null,
     appointments = [],
     team = [],
+    professionals = [],
+    teamLoaded = false,
+    admins = null,
     revision = null,
     checking = false,
+    mutating = false,
+    dataChange = 0,
+    canSaveAppointments = false,
+    appointmentDraft = null,
     pollTimer = null,
     selectedDate = "",
-    showHistory = false,
+    period = "all",
     view = "list",
     month = Number(V.today().slice(5, 7)) - 1,
     year = Number(V.today().slice(0, 4)),
@@ -30,27 +44,52 @@
     } catch {}
   };
   async function api(action, data = {}) {
+    const current = session;
     try {
-      return await V.api(action, { ...data, token: session?.token });
+      return await V.api(action, { ...data, token: current?.token });
     } catch (e) {
-      if (e.code === "AUTH") expireSession();
+      if (e.code === "AUTH" && session === current) expireSession();
       throw e;
     }
   }
-  function expireSession() {
+  function expireSession(message = "Tu sesión venció. Inicia sesión de nuevo.") {
     clearTimeout(pollTimer);
     window.VisionaryNotifications?.detach();
     session = null;
     sessionSave(null);
     appointments = [];
     team = [];
+    professionals = [];
+    teamLoaded = false;
+    admins = null;
+    revision = null;
+    checking = false;
+    mutating = false;
+    dataChange++;
+    canSaveAppointments = false;
+    appointmentDraft = null;
+    $("appointment-dialog").close();
+    $("delete-past").disabled = false;
+    selectedDate = "";
+    period = "all";
+    $("appointment-period").value = period;
     $("appointments").replaceChildren();
+    $("calendar").replaceChildren();
+    $("admin-search").value = "";
+    $("professional-filter").options.length = 1;
     $("team-list").replaceChildren();
+    $("team-list").removeAttribute("aria-busy");
+    $("team-status").textContent = "";
+    resetForm();
+    $("admins-list").replaceChildren();
+    $("admins-list").removeAttribute("aria-busy");
+    $("admins-status").textContent = "";
+    closeAdminForm();
     document.body.classList.remove("signed-in");
     $("admin-panel").hidden = true;
     $("login-screen").hidden = false;
     $("admin-pass").value = "";
-    $("login-error").textContent = "Tu sesión venció. Inicia sesión de nuevo.";
+    $("login-error").textContent = message;
   }
   function showPanel() {
     $("login-screen").hidden = true;
@@ -65,12 +104,16 @@
         : "TU ESPACIO PROFESIONAL";
     const admin = session.user.role === "admin";
     $("team-tab").hidden = !admin;
+    $("admins-tab").hidden = !admin;
     $("delete-past").hidden = !admin;
     $("professional-filter-field").hidden = !admin;
+    $("new-appointment").hidden = true;
+    $("appointments").textContent = "Cargando citas…";
+    $("appointments-summary").textContent = "";
+    for (const id of ["kpi-today", "kpi-total", "kpi-clients"]) $(id).textContent = "—";
     setPanel("agenda");
-    window.VisionaryNotifications.attach(session, api, () => refresh(false));
-    refresh(true);
-    if (admin) loadTeam();
+    window.VisionaryNotifications.attach(session, () => refresh(false));
+    refresh();
     schedulePoll();
   }
   $("login-form").onsubmit = async (e) => {
@@ -108,7 +151,6 @@
     if (!session) return;
     $("logout").disabled = true;
     try {
-      await window.VisionaryNotifications.logout();
       await api("logout");
       V.toast("Sesión cerrada");
     } catch (e) {
@@ -127,7 +169,7 @@
   }
   async function poll() {
     if (!session) return;
-    if (!document.hidden && navigator.onLine && !checking) {
+    if (!document.hidden && navigator.onLine && !checking && !mutating) {
       try {
         const r = await api("revision");
         if (revision !== r.revision) await refresh(false);
@@ -147,29 +189,43 @@
     if (session) refresh(false);
   });
   async function refresh(manual = false) {
-    if (checking || !session) return;
+    if (checking || mutating || !session) return;
+    const current = session,
+      generation = dataChange;
     checking = true;
     $("refresh").disabled = true;
+    $("last-sync").textContent = "Cargando agenda…";
     try {
       const r = await api("appointments");
+      if (session !== current || dataChange !== generation) return;
       appointments = r.appointments || [];
       revision = r.revision;
+      canSaveAppointments = r.canSaveAppointments === true;
+      $("new-appointment").hidden = !canSaveAppointments || $("agenda-panel").hidden;
+      if (Array.isArray(r.professionals)) setProfessionals(r.professionals);
+      else if (!teamLoaded && current.user.role === "admin") loadTeam();
       render();
-      $("last-sync").textContent =
-        "Actualizado " +
-        new Date().toLocaleTimeString("es-CO", {
-          timeZone: "America/Bogota",
-          hour: "2-digit",
-          minute: "2-digit",
-        });
+      showSynced();
       $("panel-error").textContent = "";
       if (manual) V.toast("Agenda actualizada");
     } catch (e) {
-      if (session) $("panel-error").textContent = e.message;
+      if (session === current && dataChange === generation) {
+        $("panel-error").textContent = e.message;
+        $("last-sync").textContent = "Pendiente de actualizar";
+      }
     } finally {
-      checking = false;
-      $("refresh").disabled = false;
+      if (session === current) {
+        checking = false;
+        $("refresh").disabled = false;
+      }
     }
+  }
+  function showSynced() {
+    $("last-sync").textContent = "Actualizado " + new Date().toLocaleTimeString("es-CO", {
+      timeZone: "America/Bogota",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
   }
   function filtered() {
     const term = $("admin-search").value.trim().toLocaleLowerCase("es"),
@@ -193,41 +249,53 @@
     $("kpi-clients").textContent = new Set(
       appointments.map((a) => a.phone || a.name),
     ).size;
-    renderCalendar();
+    if (view === "calendar") renderCalendar();
     renderAppointments();
   }
+  function appointmentStart(a) {
+    if (!a.date || !a.time) return NaN;
+    return Date.parse(a.date + "T" + a.time + ":00-05:00");
+  }
   function renderAppointments() {
-    const now = Date.now();
-    const rows = filtered()
-      .filter((a) =>
-        selectedDate
-          ? a.date === selectedDate
-          : showHistory
-            ? new Date(a.date + "T" + a.time + ":00-05:00").getTime() < now
-            : new Date(a.date + "T" + a.time + ":00-05:00").getTime() >= now,
-      )
-      .sort(
-        (a, b) =>
-          (a.date + " " + a.time).localeCompare(b.date + " " + b.time) *
-          (showHistory && !selectedDate ? -1 : 1),
-      );
+    const now = Date.now(), group = { upcoming: [], past: [], undated: [] };
+    filtered().forEach((a) => {
+      if (selectedDate && a.date !== selectedDate) return;
+      const start = appointmentStart(a);
+      const status = Number.isNaN(start) ? "undated" : start < now ? "past" : "upcoming";
+      if (period === "all" || period === status) group[status].push(a);
+    });
+    const sort = (a, b) => appointmentStart(a) - appointmentStart(b);
+    group.upcoming.sort(sort);
+    group.past.sort((a, b) => sort(b, a));
+    const count = group.upcoming.length + group.past.length + group.undated.length;
     $("appointments-label").textContent = selectedDate
       ? V.dateLabel(selectedDate)
-      : showHistory
-        ? "Citas anteriores"
-        : "Próximas citas";
+      : { all: "Todas las citas", upcoming: "Próximas citas", past: "Citas anteriores" }[period];
     $("clear-date").hidden = !selectedDate;
-    $("toggle-history").textContent = showHistory
-      ? "Ver próximas"
-      : "Ver anteriores";
-    $("appointments").innerHTML =
-      rows
-        .map(
-          (a) =>
-            `<article class="appointment"><div class="appointment-time"><strong>${esc(V.timeLabel(a.time))}</strong><span>${esc(V.dateLabel(a.date))}</span></div><div class="appointment-info"><h3>${esc(a.name)}</h3><p>${esc(a.services)}</p><p>${esc(a.professional)} · ${a.duration} min${a.total ? " · " + V.money(a.total) : ""}</p></div><div class="appointment-actions">${a.phone ? `<a class="icon-button" href="tel:+${a.phone.replace(/\D/g, "")}" aria-label="Llamar a ${esc(a.name)}">↗</a><a class="icon-button" href="https://wa.me/${a.phone.replace(/\D/g, "")}" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp de ${esc(a.name)}">◉</a>` : ""}<button class="icon-button danger" data-delete="${esc(a.id)}" aria-label="Eliminar cita de ${esc(a.name)}">⌫</button></div></article>`,
-        )
-        .join("") ||
-      '<div class="empty-state"><span class="empty-symbol">✧</span><strong>Tu agenda tiene espacio</strong>No hay citas para esta selección.</div>';
+    $("appointments-summary").textContent = count === 1 ? "1 cita" : count + " citas";
+    $("appointments").innerHTML = [
+      ["Próximas", "upcoming"],
+      ["Anteriores", "past"],
+      ["Sin horario válido", "undated"],
+    ].map(([label, status]) => group[status].length
+      ? `<section class="appointment-group"><h3>${label}</h3>${group[status].map(renderAppointment).join("")}</section>`
+      : "",
+    ).join("") || '<div class="empty-state"><strong>No hay citas para esta selección.</strong></div>';
+  }
+  function renderAppointment(a) {
+    const phone = String(a.phone || "").replace(/\D/g, ""),
+      start = appointmentStart(a),
+      noon = Date.parse(a.date + "T12:00:00-05:00"),
+      time = Number.isNaN(start) ? "Hora pendiente" : appointmentTimeFormat.format(start),
+      date = Number.isNaN(noon) ? "Fecha pendiente" : appointmentDateFormat.format(noon);
+    return `<article class="appointment">
+      <div class="appointment-time"><strong>${esc(time)}</strong><span>${esc(date)}</span></div>
+      <div class="appointment-info"><h4>${esc(a.name)}</h4><p>${esc(a.services)}</p><p>${esc(a.professional || "Sin profesional")} · ${Number(a.duration) || 60} min${a.total ? " · " + V.money(a.total) : ""}</p></div>
+      <div class="appointment-actions">
+        ${phone ? `<a class="button outline" href="https://wa.me/${phone}" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp de ${esc(a.name)}">WhatsApp</a>` : ""}
+        ${canSaveAppointments ? `<button type="button" class="button outline" data-appointment-edit="${esc(a.id)}" aria-label="Editar cita de ${esc(a.name)}">Editar</button>` : ""}
+        <button type="button" class="button outline danger" data-delete="${esc(a.id)}" aria-label="Eliminar cita de ${esc(a.name)}">Eliminar</button>
+      </div></article>`;
   }
   function renderCalendar() {
     $("month-label").textContent = new Date(year, month, 1).toLocaleDateString(
@@ -236,12 +304,19 @@
     );
     const days = new Date(year, month + 1, 0).getDate(),
       offset = (new Date(year, month, 1).getDay() + 6) % 7,
-      rows = filtered();
+      today = V.today(),
+      now = Date.now(),
+      counts = new Map();
+    for (const a of filtered()) {
+      const start = appointmentStart(a);
+      if (period === "all" || (period === "past" ? start < now : start >= now))
+        counts.set(a.date, (counts.get(a.date) || 0) + 1);
+    }
     let html = "<span></span>".repeat(offset);
     for (let day = 1; day <= days; day++) {
       const date = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
-        count = rows.filter((a) => a.date === date).length;
-      html += `<button class="calendar-day ${date === V.today() ? "today" : ""} ${date === selectedDate ? "selected" : ""} ${date < V.today() ? "past" : ""}" data-date="${date}" aria-label="${esc(V.dateLabel(date))}, ${count} citas"><strong>${day}</strong>${count ? `<span class="calendar-count">${count} cita${count === 1 ? "" : "s"}</span>` : ""}</button>`;
+        count = counts.get(date) || 0;
+      html += `<button class="calendar-day ${date === today ? "today" : ""} ${date === selectedDate ? "selected" : ""} ${date < today ? "past" : ""}" data-date="${date}" aria-label="${esc(V.dateLabel(date))}, ${count} citas"><strong>${day}</strong>${count ? `<span class="calendar-count">${count} cita${count === 1 ? "" : "s"}</span>` : ""}</button>`;
     }
     $("calendar").innerHTML = html;
   }
@@ -276,9 +351,8 @@
     selectedDate = "";
     render();
   };
-  $("toggle-history").onclick = () => {
-    selectedDate = "";
-    showHistory = !showHistory;
+  $("appointment-period").onchange = (e) => {
+    period = e.target.value;
     render();
   };
   function setView(next) {
@@ -288,75 +362,283 @@
       "button " + (view === "calendar" ? "dark" : "outline");
     $("list-view").className =
       "button " + (view === "list" ? "dark" : "outline");
+    $("list-view").setAttribute("aria-pressed", String(view === "list"));
+    $("calendar-view").setAttribute("aria-pressed", String(view === "calendar"));
     if (next === "list") selectedDate = "";
     render();
   }
   $("calendar-view").onclick = () => setView("calendar");
   $("list-view").onclick = () => setView("list");
-  $("appointments").onclick = async (e) => {
-    const button = e.target.closest("[data-delete]");
-    if (!button) return;
-    const a = appointments.find((a) => a.id === button.dataset.delete);
-    if (
-      !confirm(
-        `¿Eliminar la cita de ${a.name} del ${V.dateLabel(a.date)} a las ${V.timeLabel(a.time)}?`,
-      )
-    )
-      return;
-    button.disabled = true;
+  function setProfessionals(list) {
+    professionals = list;
+    const filter = $("professional-filter"),
+      previous = filter.value;
+    filter.replaceChildren(new Option("Todos los profesionales", ""));
+    for (const p of professionals) filter.add(new Option(p.name, p.id));
+    if (professionals.some((p) => p.id === previous)) filter.value = previous;
+  }
+  function openAppointment(appointment) {
+    if (mutating || !canSaveAppointments) return;
+    const form = $("appointment-form"),
+      fields = form.elements,
+      professionalId = appointment?.professionalId || $("professional-filter").value,
+      options = professionals.filter((p) => p.active || p.id === professionalId);
+    form.reset();
+    fields.professionalId.replaceChildren(new Option("Seleccionar profesional", ""));
+    for (const p of options) fields.professionalId.add(new Option(p.name, p.id));
+    if (options.some((p) => p.id === professionalId)) fields.professionalId.value = professionalId;
+    else if (options.length === 1) fields.professionalId.value = options[0].id;
+    for (const field of ["name", "phone", "date", "time", "services", "duration", "total"]) {
+      if (appointment) fields[field].value = appointment[field] ?? "";
+    }
+    if (!appointment) fields.date.value = selectedDate || V.today();
+    appointmentDraft = { id: appointment?.id, requestId: crypto.randomUUID() };
+    $("appointment-title").textContent = appointment ? "Editar cita" : "Nueva cita";
+    $("appointment-error").textContent = "";
+    $("appointment-dialog").showModal();
+  }
+  $("new-appointment").onclick = () => openAppointment();
+  $("close-appointment").onclick = () => $("appointment-dialog").close();
+  $("appointment-dialog").oncancel = (e) => {
+    if (mutating) e.preventDefault();
+  };
+  $("appointment-form").onsubmit = async (e) => {
+    e.preventDefault();
+    if (mutating || !appointmentDraft) return;
+    const current = session,
+      save = $("save-appointment"),
+      close = $("close-appointment");
+    mutating = true;
+    dataChange++;
+    save.disabled = close.disabled = true;
+    save.textContent = "Guardando…";
+    $("appointment-error").textContent = "";
     try {
-      await api("deleteAppointment", { id: a.id });
-      await refresh();
-      V.toast("Cita eliminada");
-    } catch (e) {
-      $("panel-error").textContent = e.message;
-      button.disabled = false;
+      const r = await api("saveAppointment", {
+        ...Object.fromEntries(new FormData(e.currentTarget)),
+        ...appointmentDraft,
+      });
+      if (session !== current) return;
+      appointments = appointments.filter((a) => a.id !== r.appointment.id);
+      appointments.push(r.appointment);
+      const editingAppointment = Boolean(appointmentDraft.id);
+      $("appointment-dialog").close();
+      if (!filtered().some((a) => a.id === r.appointment.id)) {
+        $("admin-search").value = "";
+        $("professional-filter").value = "";
+      }
+      if (selectedDate && selectedDate !== r.appointment.date) selectedDate = "";
+      if (period !== "all" && (period === "past") !== (appointmentStart(r.appointment) < Date.now())) {
+        period = "all";
+        $("appointment-period").value = period;
+      }
+      render();
+      showSynced();
+      V.toast(editingAppointment ? "Cita actualizada" : "Cita creada");
+    } catch (error) {
+      if (session === current) {
+        $("appointment-error").textContent = error.message;
+        if (error.code === "INVALID" && /reserva cambió/.test(error.message))
+          appointmentDraft.requestId = crypto.randomUUID();
+      }
+    } finally {
+      if (session === current) mutating = false;
+      save.disabled = close.disabled = false;
+      save.textContent = "Guardar cita";
+    }
+  };
+  $("appointments").onclick = async (e) => {
+    const button = e.target.closest("[data-delete], [data-appointment-edit]");
+    if (!button || mutating) return;
+    const a = appointments.find((a) => a.id === (button.dataset.delete || button.dataset.appointmentEdit));
+    if (!a) return;
+    if (button.dataset.appointmentEdit) {
+      openAppointment(a);
+    } else if (confirm(`¿Eliminar la cita de ${a.name}?`)) {
+      await deleteAppointments([a.id], "deleteAppointment", { id: a.id });
     }
   };
   $("delete-past").onclick = async () => {
+    if (mutating) return;
+    const today = V.today(),
+      ids = appointments.filter((a) => a.date && a.date < today).map((a) => a.id);
+    if (!ids.length) return V.toast("No hay citas de días anteriores");
     if (
       !confirm(
         "¿Eliminar todas las citas de días anteriores? Esta acción también las quita de Google Sheets.",
       )
     )
       return;
-    $("delete-past").disabled = true;
-    try {
-      const r = await api("deletePast");
-      await refresh();
-      V.toast(r.deleted + " citas eliminadas");
-    } catch (e) {
-      $("panel-error").textContent = e.message;
-    } finally {
-      $("delete-past").disabled = false;
-    }
+    await deleteAppointments(ids, "deletePast");
   };
+  async function deleteAppointments(ids, action, data) {
+    const current = session,
+      previous = appointments,
+      selected = new Set(ids);
+    mutating = true;
+    dataChange++;
+    appointments = appointments.filter((a) => !selected.has(a.id));
+    $("delete-past").disabled = true;
+    $("panel-error").textContent = "";
+    render();
+    try {
+      const r = await api(action, data);
+      if (session !== current) return;
+      if (Array.isArray(r.ids)) {
+        const removed = new Set(r.ids);
+        appointments = previous.filter((a) => !removed.has(a.id));
+        render();
+      }
+      showSynced();
+      V.toast(action === "deletePast" ? r.deleted + " citas eliminadas" : "Cita eliminada");
+    } catch (e) {
+      if (session === current) {
+        appointments = previous;
+        render();
+        $("last-sync").textContent = "Pendiente de actualizar";
+        $("panel-error").textContent = e.message;
+      }
+    } finally {
+      if (session === current) {
+        mutating = false;
+        $("delete-past").disabled = false;
+      }
+    }
+  }
   function setPanel(name) {
-    if (name === "team" && session?.user.role !== "admin") return;
+    if (name !== "agenda" && session?.user.role !== "admin") return;
     $("agenda-panel").hidden = name !== "agenda";
     $("team-panel").hidden = name !== "team";
+    $("admins-panel").hidden = name !== "admins";
+    $("new-appointment").hidden = name !== "agenda" || !canSaveAppointments;
     document
       .querySelectorAll("[data-panel]")
-      .forEach((b) => b.classList.toggle("active", b.dataset.panel === name));
+      .forEach((b) => {
+        const selected = b.dataset.panel === name;
+        b.classList.toggle("active", selected);
+        b.setAttribute("aria-pressed", String(selected));
+      });
+    if (name === "admins") loadAdmins();
+    if (name === "team" && !teamLoaded) loadTeam();
   }
   document.querySelector(".panel-tabs").onclick = (e) => {
     const b = e.target.closest("[data-panel]");
     if (b) setPanel(b.dataset.panel);
   };
+  async function loadAdmins() {
+    const list = $("admins-list");
+    if (admins || list.hasAttribute("aria-busy")) return;
+    const current = session;
+    list.setAttribute("aria-busy", "true");
+    $("admins-status").textContent = "Cargando jefes…";
+    try {
+      const r = await api("admins");
+      if (session === current && !admins) renderAdmins(r.admins);
+    } catch (e) {
+      if (session === current && !admins) $("admins-status").textContent = e.message;
+    } finally {
+      if (session === current) list.removeAttribute("aria-busy");
+    }
+  }
+  function renderAdmins(accounts) {
+    admins = accounts;
+    $("admins-status").textContent = admins.length ? "" : "Aún no hay jefes.";
+    $("admins-list").innerHTML = admins.map((a) =>
+      `<article class="team-member"><h3>${esc(a.name)}</h3><p>${esc(a.username)}</p><span class="status-label ${a.active ? "" : "inactive"}">${a.active ? "Activo" : "Inactivo"}</span><button class="button outline" type="button" data-admin-id="${esc(a.id)}" aria-label="Editar acceso de ${esc(a.name)}">Editar acceso</button></article>`,
+    ).join("");
+  }
+  function closeAdminForm() {
+    const form = $("admin-account-form");
+    form.hidden = true;
+    form.reset();
+    $("admin-account-id").value = "";
+    $("admin-account-error").textContent = "";
+  }
+  function openAdminForm(account) {
+    if ($("save-admin-account").disabled) return;
+    closeAdminForm();
+    $("admin-account-id").value = account?.id || "";
+    $("admin-account-title").textContent = account ? "Editar jefe" : "Crear jefe";
+    $("admin-account-name").value = account?.name || "";
+    $("admin-account-username").value = account?.username || "";
+    $("admin-account-password").required = !account;
+    $("admin-account-password-note").textContent = account
+      ? "Déjala vacía para conservar la contraseña actual."
+      : "Entre 10 y 128 caracteres.";
+    $("admin-account-access").hidden = !account;
+    $("admin-account-active").checked = account?.active ?? true;
+    $("admin-account-form").hidden = false;
+    $("admin-account-name").focus();
+  }
+  $("new-admin").onclick = () => openAdminForm();
+  $("cancel-admin-account").onclick = closeAdminForm;
+  $("admins-list").onclick = (e) => {
+    const button = e.target.closest("[data-admin-id]");
+    if (button) openAdminForm(admins.find((a) => a.id === button.dataset.adminId));
+  };
+  $("admin-account-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const save = $("save-admin-account"),
+      cancel = $("cancel-admin-account"),
+      error = $("admin-account-error"),
+      current = session,
+      id = $("admin-account-id").value,
+      password = $("admin-account-password").value,
+      active = $("admin-account-active").checked;
+    if (save.disabled) return;
+    save.disabled = cancel.disabled = true;
+    save.textContent = "Guardando…";
+    error.textContent = "";
+    try {
+      const r = await api("saveAdmin", {
+        id,
+        name: $("admin-account-name").value.trim(),
+        username: $("admin-account-username").value.trim(),
+        password,
+        active,
+      });
+      if (session !== current) return;
+      const ownAccount = r.id === current.user.id;
+      if (ownAccount && (!active || password)) {
+        expireSession(active
+          ? "Contraseña actualizada. Inicia sesión de nuevo."
+          : "Tu acceso se desactivó.");
+        return;
+      }
+      if (ownAccount) {
+        current.user = r.admins.find((a) => a.id === r.id);
+        sessionSave(current);
+        $("welcome-name").textContent = "Hola, " + current.user.name.split(" ")[0] + ".";
+      }
+      renderAdmins(r.admins);
+      closeAdminForm();
+      $("new-admin").focus();
+      V.toast("Acceso guardado");
+    } catch (e) {
+      if (session === current) error.textContent = e.message;
+    } finally {
+      save.disabled = cancel.disabled = false;
+      save.textContent = "Guardar jefe";
+    }
+  };
   async function loadTeam() {
+    const list = $("team-list");
+    if (list.hasAttribute("aria-busy")) return;
+    const current = session;
+    list.setAttribute("aria-busy", "true");
+    if (!teamLoaded) $("team-status").textContent = "Cargando profesionales…";
     try {
       const r = await api("team");
+      if (session !== current) return;
       team = r.professionals;
+      teamLoaded = true;
       renderTeam();
-      const selected = $("professional-filter").value;
-      $("professional-filter").innerHTML =
-        '<option value="">Todos los profesionales</option>' +
-        team
-          .map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`)
-          .join("");
-      $("professional-filter").value = selected;
+      setProfessionals(team);
+      $("team-status").textContent = "";
     } catch (e) {
-      if (session) $("panel-error").textContent = e.message;
+      if (session === current) $("team-status").textContent = e.message;
+    } finally {
+      if (session === current) list.removeAttribute("aria-busy");
     }
   }
   function renderTeam() {
@@ -404,7 +686,8 @@
   $("cancel-edit").onclick = resetForm;
   $("professional-form").onsubmit = async (e) => {
     e.preventDefault();
-    const days = [...document.querySelectorAll("[name=days]:checked")].map(
+    const current = session,
+      days = [...document.querySelectorAll("[name=days]:checked")].map(
       (x) => Number(x.value),
     );
     if (!days.length) {
@@ -413,9 +696,10 @@
       return;
     }
     $("save-professional").disabled = true;
+    $("save-professional").textContent = "Guardando…";
     $("professional-error").textContent = "";
     try {
-      await api("saveProfessional", {
+      const r = await api("saveProfessional", {
         id: $("professional-id").value || undefined,
         name: $("professional-name").value.trim(),
         username: $("professional-username").value.trim(),
@@ -426,13 +710,23 @@
         days,
         active: $("professional-active").checked,
       });
+      if (session !== current) return;
       resetForm();
-      await loadTeam();
+      if (r.professional && teamLoaded) {
+        const index = team.findIndex((p) => p.id === r.professional.id);
+        if (index === -1) team.push(r.professional);
+        else team[index] = r.professional;
+        renderTeam();
+        setProfessionals(team);
+      } else {
+        loadTeam();
+      }
       V.toast("Profesional guardado");
     } catch (e) {
       $("professional-error").textContent = e.message;
     } finally {
       $("save-professional").disabled = false;
+      $("save-professional").textContent = "Guardar profesional";
     }
   };
   (async () => {

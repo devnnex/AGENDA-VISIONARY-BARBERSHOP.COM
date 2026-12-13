@@ -50,6 +50,7 @@ const SCHEMA = {
     "SALT",
     "HASH",
     "ACTIVO",
+    "SESSION_VERSION",
   ],
   Dispositivos: ["TOKEN", "USUARIO_ID", "ACTUALIZADO_AT"],
   Notificaciones: [
@@ -153,8 +154,10 @@ function date_(value) {
     return Utilities.formatDate(value, TZ, "yyyy-MM-dd");
   const s = String(value || "");
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  if (s.includes("T"))
-    return Utilities.formatDate(new Date(s), TZ, "yyyy-MM-dd");
+  if (s.includes("T")) {
+    const parsed = new Date(s);
+    return isNaN(parsed) ? "" : Utilities.formatDate(parsed, TZ, "yyyy-MM-dd");
+  }
   const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
   return m
     ? m[3] + "-" + m[2].padStart(2, "0") + "-" + m[1].padStart(2, "0")
@@ -174,10 +177,13 @@ function time_(value) {
     .toLowerCase()
     .replace(/\./g, "")
     .replace(/\s/g, "")
-    .match(/^(\d{1,2}):(\d{2})(am|pm)?$/);
+    .match(/^(\d{1,2}):(\d{2})(?::([0-5]\d))?(am|pm)?$/);
   if (!m) return "";
   let h = Number(m[1]);
-  if (m[3]) h = (h % 12) + (m[3] === "pm" ? 12 : 0);
+  if (m[4]) {
+    if (h < 1 || h > 12) return "";
+    h = (h % 12) + (m[4] === "pm" ? 12 : 0);
+  }
   if (h > 23 || Number(m[2]) > 59) return "";
   return String(h).padStart(2, "0") + ":" + m[2];
 }
@@ -239,6 +245,10 @@ function publicUser_(u) {
     professionalId: String(u.PROFESIONAL_ID || ""),
   };
 }
+function sessionCredential_(u) {
+  const hash = String(u.HASH);
+  return digest_(u.SESSION_VERSION ? hash + "\n" + u.SESSION_VERSION : hash);
+}
 function professionals_() {
   return records_("Profesionales");
 }
@@ -265,7 +275,7 @@ function auth_(token, admin) {
   const u = records_("Usuarios").find(
     (x) => String(x.ID) === session.userId && active_(x.ACTIVO),
   );
-  if (!u || session.credential !== digest_(String(u.HASH)))
+  if (!u || session.credential !== sessionCredential_(u))
     fail_("Tu sesión venció o tu acceso cambió.", "AUTH");
   if (u.ROL !== "admin") {
     const p = professionals_().find(
@@ -306,7 +316,7 @@ function login_(data) {
     "session:" + digest_(token),
     JSON.stringify({
       userId: String(u.ID),
-      credential: digest_(String(u.HASH)),
+      credential: sessionCredential_(u),
     }),
     21600,
   );
@@ -478,7 +488,9 @@ function book_(data) {
   return result;
 }
 function bump_() {
-  props_().setProperty("REVISION", Utilities.getUuid());
+  const revision = Utilities.getUuid();
+  props_().setProperty("REVISION", revision);
+  return revision;
 }
 function serializeBooking_(b, professionals) {
   return {
@@ -496,8 +508,7 @@ function serializeBooking_(b, professionals) {
       b.CREADO_AT instanceof Date ? b.CREADO_AT.toISOString() : b.CREADO_AT,
   };
 }
-function appointments_(u) {
-  const p = professionals_();
+function appointments_(u, p) {
   return records_("Citas")
     .filter(
       (b) =>
@@ -518,6 +529,74 @@ function team_(u) {
     result.username = account ? String(account.USUARIO) : "";
     result.hasAccount = !!account;
     return result;
+  });
+}
+function adminAccounts_(users) {
+  return users
+    .filter((u) => u.ROL === "admin")
+    .map((u) => Object.assign(publicUser_(u), { active: active_(u.ACTIVO) }));
+}
+function adminUsername_(value) {
+  const username = norm_(text_(value, 80));
+  if (!/^[a-z0-9@._-]{3,80}$/.test(username))
+    fail_("Escribe un usuario válido de 3 a 80 caracteres.");
+  return username;
+}
+function adminPasswordFields_(password) {
+  if (password.length < 10 || password.length > 128)
+    fail_("La contraseña debe tener entre 10 y 128 caracteres.");
+  const salt = Utilities.getUuid();
+  return { SALT: salt, HASH: passwordHash_(password, salt) };
+}
+function saveAdmin_(data) {
+  return locked_(() => {
+    auth_(data.token, true);
+    const name = text_(data.name, 80),
+      username = adminUsername_(data.username),
+      password = String(data.password || ""),
+      active = data.active !== false,
+      users = records_("Usuarios"),
+      id = data.id ? String(data.id) : Utilities.getUuid(),
+      account = users.find((u) => u.ROL === "admin" && String(u.ID) === id);
+    if (name.length < 2) fail_("Escribe el nombre del jefe.");
+    if (data.id && !account) fail_("No se encontró ese jefe.");
+    if (users.some((u) => norm_(u.USUARIO) === username && String(u.ID) !== id))
+      fail_("Ese usuario ya existe.");
+    if (
+      !active &&
+      !users.some(
+        (u) => u.ROL === "admin" && active_(u.ACTIVO) && String(u.ID) !== id,
+      )
+    )
+      fail_("Debe quedar al menos un jefe activo.", "LAST_ADMIN");
+    const next = {
+      ID: id,
+      USUARIO: username,
+      NOMBRE: cell_(name),
+      ROL: "admin",
+      PROFESIONAL_ID: "",
+      ACTIVO: active,
+    };
+    if (!account || password) Object.assign(next, adminPasswordFields_(password));
+    const accessChanged = account && active !== active_(account.ACTIVO);
+    if (accessChanged) {
+      if (!Object.prototype.hasOwnProperty.call(account, "SESSION_VERSION"))
+        fail_(
+          "Ejecuta setupVisionary para actualizar la hoja Usuarios.",
+          "SETUP",
+        );
+      next.SESSION_VERSION = Utilities.getUuid();
+      removeDevices_(id);
+    }
+    if (account) {
+      update_("Usuarios", account._row, next);
+      Object.assign(account, next);
+    } else {
+      append_("Usuarios", next);
+      users.push(next);
+    }
+    SpreadsheetApp.flush();
+    return { id, admins: adminAccounts_(users) };
   });
 }
 function saveProfessional_(data) {
@@ -587,7 +666,103 @@ function saveProfessional_(data) {
     if (account) update_("Usuarios", account._row, u);
     else append_("Usuarios", Object.assign({ ID: Utilities.getUuid() }, u));
     bump_();
-    return { id };
+    return {
+      id,
+      professional: Object.assign(publicProfessional_(next), {
+        username,
+        hasAccount: true,
+      }),
+    };
+  });
+}
+function saveAppointment_(data) {
+  return locked_(() => {
+    const user = auth_(data.token),
+      admin = user.ROL === "admin",
+      professionals = professionals_(),
+      bookings = records_("Citas"),
+      existing = data.id ? bookings.find((b) => String(b.ID) === String(data.id)) : null,
+      professionalId = admin ? String(data.professionalId || "") : String(user.PROFESIONAL_ID),
+      professional = professionals.find((p) => String(p.ID) === professionalId);
+    if (data.id && !existing) fail_("La cita ya no existe.");
+    if (existing && !admin && bookingProfessionalId_(existing, professionals) !== professionalId)
+      fail_("No puedes editar esta cita.", "FORBIDDEN");
+    const name = text_(data.name, 80),
+      phone = phone_(data.phone),
+      services = text_(data.services, 240),
+      date = String(data.date || ""),
+      time = time_(data.time),
+      duration = Number(data.duration),
+      total = Number(data.total),
+      requestId = text_(data.requestId, 80);
+    if (
+      !professional || name.length < 2 || (phone && (phone.length < 10 || phone.length > 15)) ||
+      !services || !validDate_(date) || !time ||
+      !Number.isInteger(duration) || duration < 1 || duration > 720 ||
+      !Number.isInteger(total) || total < 0 || total > 10000000 ||
+      (!existing && !/^[a-zA-Z0-9-]{20,80}$/.test(requestId))
+    )
+      fail_("Revisa el cliente, servicio, horario y valor de la cita.");
+    const fingerprint = digest_(JSON.stringify([user.ID, name, phone, services, date, time, duration, total, professionalId]));
+    if (!existing) {
+      const retry = bookings.find((b) => String(b.REQUEST_ID) === requestId);
+      if (retry) {
+        if (retry.FINGERPRINT !== fingerprint) fail_("La reserva cambió. Inicia una nueva cita.");
+        return {
+          appointment: serializeBooking_(retry, professionals),
+          revision: props_().getProperty("REVISION") || "0",
+        };
+      }
+    }
+    const moved = !existing || date_(existing.FECHA) !== date ||
+      time_(existing.HORA) !== time || bookingProfessionalId_(existing, professionals) !== professionalId;
+    const start = new Date(date + "T" + time + ":00-05:00").getTime();
+    const mustCheckSlot = moved || (start > Date.now() && duration !== (Number(existing.DURACION) || 60));
+    if (
+      mustCheckSlot &&
+      (!active_(professional.ACTIVO) || !slots_(
+        professional, date, duration, bookings.filter((b) => b !== existing), professionals,
+      ).includes(time))
+    )
+      fail_("Ese horario no está disponible. Elige otro dentro de la jornada.", "SLOT_TAKEN");
+    const details = {
+      NOMBRE: cell_(name),
+      TELEFONO: phone,
+      SERVICIO: cell_(services),
+      FECHA: date,
+      HORA: time,
+      BARBERO: cell_(publicProfessional_(professional).name),
+      PROFESIONAL_ID: professionalId,
+      DURACION: duration,
+      TOTAL: total,
+    };
+    if (existing) {
+      if (moved) {
+        details.REMINDER_QUEUED = false;
+        if (pushConfigured_()) {
+          records_("Notificaciones")
+            .filter((n) => String(n.CITA_ID) === String(existing.ID) &&
+              (n.ESTADO === "pending" || n.ESTADO === "sending"))
+            .forEach((n) => update_("Notificaciones", n._row, { ESTADO: "cancelled" }));
+        }
+      }
+      update_("Citas", existing._row, details);
+    } else {
+      Object.assign(details, {
+        ID: Utilities.getUuid().slice(0, 8).toUpperCase(),
+        CREADO_AT: new Date(),
+        REQUEST_ID: requestId,
+        FINGERPRINT: fingerprint,
+        REMINDER_QUEUED: false,
+        NEW_QUEUED: false,
+      });
+      append_("Citas", details);
+    }
+    SpreadsheetApp.flush();
+    return {
+      appointment: serializeBooking_(Object.assign({}, existing, details), professionals),
+      revision: bump_(),
+    };
   });
 }
 function deleteAppointment_(u, id) {
@@ -601,8 +776,8 @@ function deleteAppointment_(u, id) {
     )
       fail_("No puedes eliminar esta cita.", "FORBIDDEN");
     table_("Citas").deleteRow(b._row);
-    bump_();
-    return { deleted: true };
+    SpreadsheetApp.flush();
+    return { deleted: true, revision: bump_() };
   });
 }
 function deletePast_() {
@@ -613,8 +788,8 @@ function deletePast_() {
     rows
       .sort((a, b) => b._row - a._row)
       .forEach((b) => table_("Citas").deleteRow(b._row));
-    bump_();
-    return { deleted: rows.length };
+    SpreadsheetApp.flush();
+    return { deleted: rows.length, ids: rows.map((b) => String(b.ID)), revision: bump_() };
   });
 }
 function registerDevice_(u, token) {
@@ -635,16 +810,19 @@ function registerDevice_(u, token) {
     return { registered: true };
   });
 }
+function removeDevices_(userId, token) {
+  records_("Dispositivos")
+    .filter(
+      (d) =>
+        String(d.USUARIO_ID) === userId &&
+        (token === undefined || String(d.TOKEN) === String(token)),
+    )
+    .sort((a, b) => b._row - a._row)
+    .forEach((d) => table_("Dispositivos").deleteRow(d._row));
+}
 function unregisterDevice_(u, token) {
   return locked_(() => {
-    records_("Dispositivos")
-      .filter(
-        (d) =>
-          String(d.TOKEN) === String(token) &&
-          String(d.USUARIO_ID) === String(u.ID),
-      )
-      .sort((a, b) => b._row - a._row)
-      .forEach((d) => table_("Dispositivos").deleteRow(d._row));
+    removeDevices_(String(u.ID), String(token));
     return { removed: true };
   });
 }
@@ -678,26 +856,42 @@ function doPost(e) {
           locked_(() => login_(data)),
         ),
       );
+    if (action === "saveAdmin")
+      return json_(Object.assign({ ok: true }, saveAdmin_(data)));
+    if (action === "saveAppointment")
+      return json_(Object.assign({ ok: true }, saveAppointment_(data)));
     const u = auth_(
       data.token,
-      ["saveProfessional", "deletePast", "team"].includes(action),
+      ["saveProfessional", "deletePast", "team", "admins"].includes(action),
     );
     let result;
     switch (action) {
       case "session":
         result = { user: publicUser_(u), pushConfigured: pushConfigured_() };
         break;
-      case "appointments":
+      case "appointments": {
+        const p = professionals_();
         result = {
-          appointments: appointments_(u),
+          appointments: appointments_(u, p),
+          professionals: p
+            .filter((person) => u.ROL === "admin" || String(person.ID) === String(u.PROFESIONAL_ID))
+            .map((person) => {
+              const { id, name, active } = publicProfessional_(person);
+              return { id, name, active };
+            }),
+          canSaveAppointments: true,
           revision: props_().getProperty("REVISION") || "0",
         };
         break;
+      }
       case "revision":
         result = { revision: props_().getProperty("REVISION") || "0" };
         break;
       case "team":
         result = { professionals: team_(u) };
+        break;
+      case "admins":
+        result = { admins: adminAccounts_(records_("Usuarios")) };
         break;
       case "saveProfessional":
         result = saveProfessional_(data);
@@ -735,6 +929,43 @@ function doPost(e) {
   }
 }
 
+function ensureTableSchema_(db, name) {
+  let sheet = db.getSheetByName(name);
+  if (!sheet) sheet = db.insertSheet(name);
+  const existing = sheet.getLastRow()
+    ? sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(key_)
+    : [];
+  SCHEMA[name].forEach((header) => {
+    if (!existing.includes(header)) {
+      sheet.getRange(1, existing.length + 1).setValue(header);
+      existing.push(header);
+    }
+  });
+  sheet.setFrozenRows(1);
+}
+function createFirstAdmin_(users, properties) {
+  const initialUser = properties.getProperty("INIT_ADMIN_USER"),
+    password = properties.getProperty("INIT_ADMIN_PASSWORD");
+  if (!initialUser || !password)
+    fail_("Define INIT_ADMIN_USER e INIT_ADMIN_PASSWORD para crear el primer jefe.", "SETUP");
+  const username = adminUsername_(initialUser);
+  if (users.some((u) => norm_(u.USUARIO) === username))
+    fail_("INIT_ADMIN_USER ya pertenece a otro usuario. Elige uno distinto.", "SETUP");
+  const credentials = adminPasswordFields_(password);
+  append_("Usuarios", Object.assign(
+    {
+      ID: Utilities.getUuid(),
+      USUARIO: username,
+      NOMBRE: "Administrador",
+      ROL: "admin",
+      ACTIVO: true,
+    },
+    credentials,
+  ));
+  SpreadsheetApp.flush();
+  properties.deleteProperty("INIT_ADMIN_PASSWORD");
+}
+
 /** Idempotent schema migration. Existing appointments and availability are preserved. */
 function setupVisionary() {
   locked_(() => {
@@ -743,20 +974,7 @@ function setupVisionary() {
       p.setProperty("AUTH_SECRET", Utilities.getUuid() + Utilities.getUuid());
     const db = db_();
     db.setSpreadsheetTimeZone(TZ);
-    Object.keys(SCHEMA).forEach((name) => {
-      let s = db.getSheetByName(name);
-      if (!s) s = db.insertSheet(name);
-      const existing = s.getLastRow()
-        ? s.getRange(1, 1, 1, s.getLastColumn()).getValues()[0].map(key_)
-        : [];
-      SCHEMA[name].forEach((h) => {
-        if (!existing.includes(h)) {
-          s.getRange(1, existing.length + 1).setValue(h);
-          existing.push(h);
-        }
-      });
-      s.setFrozenRows(1);
-    });
+    Object.keys(SCHEMA).forEach((name) => ensureTableSchema_(db, name));
     if (!professionals_().length) {
       const legacy = db.getSheetByName("disponibilidad"),
         rows = legacy ? legacy.getDataRange().getValues().slice(1) : [],
@@ -809,28 +1027,8 @@ function setupVisionary() {
         });
       });
     }
-    const admin = records_("Usuarios").find((u) => u.ROL === "admin");
-    if (!admin) {
-      const username = p.getProperty("INIT_ADMIN_USER"),
-        password = p.getProperty("INIT_ADMIN_PASSWORD");
-      if (!username || !password || password.length < 10)
-        fail_(
-          "Configura INIT_ADMIN_USER e INIT_ADMIN_PASSWORD (mínimo 10 caracteres).",
-          "SETUP",
-        );
-      const salt = Utilities.getUuid();
-      append_("Usuarios", {
-        ID: Utilities.getUuid(),
-        USUARIO: norm_(username),
-        NOMBRE: "Administrador",
-        ROL: "admin",
-        PROFESIONAL_ID: "",
-        SALT: salt,
-        HASH: passwordHash_(password, salt),
-        ACTIVO: true,
-      });
-      p.deleteProperty("INIT_ADMIN_PASSWORD");
-    }
+    const users = records_("Usuarios");
+    if (!users.some((u) => u.ROL === "admin")) createFirstAdmin_(users, p);
     const professionals = professionals_();
     records_("Citas").forEach((b) => {
       const changes = {};
@@ -892,7 +1090,8 @@ function queueEvent_(b, type, users, devices, knownIds) {
             ":" +
             type +
             ":" +
-            digest_(String(d.TOKEN)).slice(0, 16);
+            digest_(String(d.TOKEN)).slice(0, 16) +
+            (type === "reminder" ? ":" + date_(b.FECHA) + "T" + time_(b.HORA) + ":" + b.PROFESIONAL_ID : "");
           if (knownIds.has(id)) return;
           append_("Notificaciones", {
             ID: id,
@@ -1128,29 +1327,38 @@ function processNotifications() {
   dispatchNotifications_();
 }
 
-/** Owner-only recovery: call from the Apps Script editor, never from the public API. */
+/** Owner-only recovery or first account creation, run from the Apps Script editor. */
 function resetAdminPassword() {
   locked_(() => {
-    const password = props_().getProperty("INIT_ADMIN_PASSWORD") || "";
-    if (password.length < 10 || password.length > 128)
+    const p = props_();
+    ensureTableSchema_(db_(), "Usuarios");
+    const users = records_("Usuarios"),
+      admins = users.filter((u) => u.ROL === "admin"),
+      username = norm_(p.getProperty("INIT_ADMIN_USER"));
+    if (!admins.length) {
+      if (!p.getProperty("AUTH_SECRET")) {
+        if (users.length)
+          fail_("Falta el AUTH_SECRET original de las cuentas existentes.", "SETUP");
+        p.setProperty("AUTH_SECRET", Utilities.getUuid() + Utilities.getUuid());
+      }
+      createFirstAdmin_(users, p);
+      console.log("Primer jefe creado. Ya puedes iniciar sesión.");
+      return;
+    }
+    const admin = username
+      ? admins.find((u) => norm_(u.USUARIO) === username)
+      : admins.length === 1
+        ? admins[0]
+        : null;
+    if (!admin)
       fail_(
-        "Define INIT_ADMIN_PASSWORD con entre 10 y 128 caracteres.",
+        "En INIT_ADMIN_USER escribe el USUARIO de un jefe tal como aparece en la hoja Usuarios.",
         "SETUP",
       );
-    const username = props_().getProperty("INIT_ADMIN_USER");
-    const admin = records_("Usuarios").find(
-      (u) =>
-        u.ROL === "admin" &&
-        (!username || norm_(u.USUARIO) === norm_(username)),
-    );
-    if (!admin) fail_("No se encontró ese administrador.", "SETUP");
-    const salt = Utilities.getUuid();
-    update_("Usuarios", admin._row, {
-      SALT: salt,
-      HASH: passwordHash_(password, salt),
-      ACTIVO: true,
-    });
-    props_().deleteProperty("INIT_ADMIN_PASSWORD");
-    bump_();
+    const credentials = adminPasswordFields_(p.getProperty("INIT_ADMIN_PASSWORD") || "");
+    update_("Usuarios", admin._row, Object.assign({ ACTIVO: true }, credentials));
+    SpreadsheetApp.flush();
+    p.deleteProperty("INIT_ADMIN_PASSWORD");
+    console.log("Contraseña actualizada. Ya puedes iniciar sesión.");
   });
 }

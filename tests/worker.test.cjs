@@ -3,7 +3,7 @@ const test = require("node:test"),
   fs = require("node:fs"),
   path = require("node:path"),
   vm = require("node:vm");
-function worker() {
+function worker(windows = []) {
   const handlers = {},
     stores = new Map(),
     notifications = [];
@@ -36,7 +36,7 @@ function worker() {
         showNotification: async (title, options) =>
           notifications.push({ title, options }),
       },
-      clients: { matchAll: async () => [], claim: async () => {} },
+      clients: { matchAll: async () => windows, claim: async () => {} },
       addEventListener: (name, fn) => (handlers[name] = fn),
     },
   });
@@ -89,5 +89,22 @@ test("logout clears worker identity and suppresses later notifications", async (
   await w.dispatch("push", {
     data: { json: () => ({ data: { userId: "u1", eventId: "after-logout" } }) },
   });
+  assert.equal(w.notifications.length, 0);
+});
+test("the open agenda receives a refresh message even when the payload names the event type", async () => {
+  const messages = [];
+  const w = worker([{
+    url: "https://example.test/app/admin.html",
+    focused: true,
+    visibilityState: "visible",
+    postMessage: (message) => messages.push(message),
+  }]);
+  await w.dispatch("message", {
+    data: { type: "SET_NOTIFICATION_USER", userId: "u1" },
+  });
+  await w.dispatch("push", {
+    data: { json: () => ({ data: { userId: "u1", eventId: "new-1", type: "new" } }) },
+  });
+  assert.equal(messages[0].type, "VISIONARY_PUSH");
   assert.equal(w.notifications.length, 0);
 });

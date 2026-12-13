@@ -15,6 +15,8 @@
     <link rel="apple-touch-icon" href="images/icon-192.png" />
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="admin.css" />
+    <link rel="preconnect" href="https://script.google.com" crossorigin />
+    <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin />
     <script src="config.js" defer></script>
     <script src="shared.js" defer></script>
     <script src="notifications.js" defer></script>
@@ -93,53 +95,46 @@
         <div class="panel-welcome">
           <div>
             <p id="user-role" class="eyebrow"></p>
-            <h1 id="welcome-name">Tu agenda</h1>
-            <p class="note" id="last-sync">Conectando con el estudio…</p>
+            <h1>Agenda del estudio</h1>
+            <p id="welcome-name"></p>
+            <p class="note" id="last-sync" role="status">Conectando con el estudio…</p>
           </div>
-          <button
-            id="refresh"
-            class="icon-button"
-            aria-label="Actualizar agenda"
-          >
-            ↻
-          </button>
+          <div class="welcome-actions">
+            <button id="refresh" class="button outline" type="button">Actualizar</button>
+            <button id="new-appointment" class="button red" type="button" hidden>Nueva cita</button>
+          </div>
         </div>
-        <section class="notification-card">
-          <div>
-            <strong>Tu agenda, siempre contigo.</strong>
-            <p id="notification-status">
-              Activa las alertas para nuevas reservas y recordatorios 30 minutos
-              antes.
-            </p>
-          </div>
-          <div class="notification-actions">
-            <button id="enable-notifications" class="button red">
-              Activar notificaciones</button
-            ><button id="test-sound" class="button outline">
-              Probar sonido ♪
-            </button>
-          </div>
-        </section>
         <div id="panel-error" class="error-text" role="alert"></div>
         <section class="kpis" aria-label="Resumen de citas">
           <article>
-            <p>Citas hoy</p>
+            <p>Hoy</p>
             <strong id="kpi-today">—</strong>
           </article>
           <article>
-            <p>Total de citas</p>
+            <p>Citas registradas</p>
             <strong id="kpi-total">—</strong>
           </article>
           <article>
-            <p>Clientes</p>
+            <p>Clientes únicos</p>
             <strong id="kpi-clients">—</strong>
           </article>
         </section>
         <nav class="panel-tabs" aria-label="Panel">
-          <button class="active" data-panel="agenda">Mi agenda</button
-          ><button data-panel="team" id="team-tab" hidden>Profesionales</button>
+          <button class="active" data-panel="agenda">Agenda</button
+          ><button data-panel="team" id="team-tab" hidden>Profesionales</button
+          ><button data-panel="admins" id="admins-tab" hidden>Jefes</button>
         </nav>
         <section id="agenda-panel">
+          <div class="agenda-heading">
+            <div>
+              <h2 id="appointments-label">Todas las citas</h2>
+              <p id="appointments-summary" class="note" role="status"></p>
+            </div>
+            <div class="view-controls" aria-label="Vista de la agenda">
+              <button id="list-view" class="button dark" aria-pressed="true">Lista</button>
+              <button id="calendar-view" class="button outline" aria-pressed="false">Calendario</button>
+            </div>
+          </div>
           <div class="agenda-tools">
             <label class="search"
               ><input
@@ -152,11 +147,14 @@
                 <option value="">Todos los profesionales</option>
               </select></label
             >
-            <div class="view-controls">
-              <button id="calendar-view" class="button outline">
-                Calendario</button
-              ><button id="list-view" class="button dark">Lista</button>
-            </div>
+            <label class="field compact" for="appointment-period">Período
+              <select id="appointment-period">
+                <option value="all">Todas las citas</option>
+                <option value="upcoming">Próximas</option>
+                <option value="past">Anteriores</option>
+              </select>
+            </label>
+            <button id="clear-date" class="button outline" hidden>Quitar fecha</button>
           </div>
           <div id="calendar-section" hidden>
             <div class="month-heading">
@@ -185,32 +183,109 @@
               Toca un día para consultar las citas de esa fecha.
             </p>
           </div>
-          <div class="appointments-heading">
-            <h2 id="appointments-label">Próximas citas</h2>
-            <div>
-              <button id="clear-date" class="subtle-link" hidden>
-                Ver todas</button
-              ><button id="toggle-history" class="subtle-link">
-                Ver anteriores
-              </button>
-            </div>
-          </div>
           <div id="appointments" class="appointments"></div>
           <button id="delete-past" class="button outline danger" hidden>
             Eliminar citas de días anteriores
           </button>
         </section>
+        <dialog id="appointment-dialog" class="appointment-dialog" aria-labelledby="appointment-title">
+          <form id="appointment-form">
+            <div class="agenda-heading">
+              <h2 id="appointment-title">Nueva cita</h2>
+              <button id="close-appointment" class="button outline" type="button">Cerrar</button>
+            </div>
+            <div class="form-grid">
+              <label class="field">Cliente<input name="name" required minlength="2" maxlength="80" /></label>
+              <label class="field">Teléfono<input name="phone" type="tel" maxlength="20" /></label>
+              <label class="field">Profesional<select name="professionalId" required></select></label>
+              <label class="field">Servicio<input name="services" required maxlength="240" /></label>
+              <label class="field">Fecha<input name="date" type="date" required /></label>
+              <label class="field">Hora de Colombia<input name="time" type="time" required /></label>
+              <label class="field">Duración en minutos<input name="duration" type="number" min="1" max="720" value="60" required /></label>
+              <label class="field">Total en COP<input name="total" type="number" min="0" max="10000000" value="0" required /></label>
+            </div>
+            <p id="appointment-error" class="error-text" role="alert"></p>
+            <div class="form-actions">
+              <button id="save-appointment" class="button red" type="submit">Guardar cita</button>
+            </div>
+          </form>
+        </dialog>
+        <section id="admins-panel" hidden>
+          <div class="section-heading">
+            <h2>Jefes</h2>
+            <button id="new-admin" class="button red" type="button">
+              Nuevo jefe
+            </button>
+          </div>
+          <p class="note">Los jefes ven todas las citas y gestionan los accesos.</p>
+          <p id="admins-status" class="note" role="status"></p>
+          <div id="admins-list" class="team-list"></div>
+          <form id="admin-account-form" class="professional-form" hidden>
+            <h2 id="admin-account-title">Crear jefe</h2>
+            <input id="admin-account-id" type="hidden" />
+            <div class="form-grid">
+              <label class="field">
+                Nombre
+                <input
+                  id="admin-account-name"
+                  autocomplete="off"
+                  required
+                  minlength="2"
+                  maxlength="80"
+                />
+              </label>
+              <label class="field">
+                Usuario
+                <input
+                  id="admin-account-username"
+                  autocomplete="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  required
+                  minlength="3"
+                  maxlength="80"
+                />
+              </label>
+              <label class="field">
+                Contraseña
+                <input
+                  id="admin-account-password"
+                  type="password"
+                  autocomplete="new-password"
+                  required
+                  minlength="10"
+                  maxlength="128"
+                  aria-describedby="admin-account-password-note"
+                />
+              </label>
+            </div>
+            <p id="admin-account-password-note" class="note">Entre 10 y 128 caracteres.</p>
+            <label id="admin-account-access" class="active-field" hidden>
+              <input id="admin-account-active" type="checkbox" checked />
+              Acceso activo
+            </label>
+            <p id="admin-account-error" class="error-text" role="alert"></p>
+            <div class="form-actions">
+              <button id="save-admin-account" class="button red" type="submit">
+                Guardar jefe
+              </button>
+              <button id="cancel-admin-account" class="button outline" type="button">
+                Cancelar
+              </button>
+            </div>
+          </form>
+        </section>
         <section id="team-panel" hidden>
           <div class="section-heading">
             <div>
-              <p class="eyebrow">EL TALENTO DE VISIONARY</p>
-              <h2>Tu equipo</h2>
+              <h2>Profesionales</h2>
             </div>
           </div>
           <p class="note">
             Cada profesional tiene su propio acceso, agenda y alertas. Los
             horarios usan la hora de Colombia.
           </p>
+          <p id="team-status" class="note" role="status"></p>
           <div id="team-list" class="team-list"></div>
           <form id="professional-form" class="professional-form">
             <h2 id="professional-form-title">Crear profesional</h2>

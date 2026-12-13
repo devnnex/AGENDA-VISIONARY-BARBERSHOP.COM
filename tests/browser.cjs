@@ -66,6 +66,16 @@ const appointments = [
   },
 ];
 async function mockAPI(context) {
+  const agenda = [...appointments, {
+    ...appointments[0],
+    id: "B-past",
+    name: "Cliente anterior",
+    date: "2025-01-10",
+  }];
+  let revision = 1;
+  let admins = [
+    { id: "u1", name: "Administrador", username: "admin", role: "admin", active: true },
+  ];
   await context.route("https://script.google.com/**", async (route) => {
     if (route.request().method() === "GET") {
       await route.fulfill({
@@ -121,20 +131,63 @@ async function mockAPI(context) {
         result = { user: { id: "u1", name: "Administrador", role: "admin" } };
         break;
       case "appointments":
-        result = { appointments, revision: "1" };
+        result = {
+          appointments: agenda,
+          professionals,
+          canSaveAppointments: true,
+          revision: String(revision),
+        };
         break;
       case "revision":
-        result = { revision: "1" };
+        result = { revision: String(revision) };
         break;
       case "team":
         result = { professionals };
         break;
+      case "admins":
+        result = { admins };
+        break;
+      case "saveAdmin": {
+        const id = data.id || "u2";
+        admins = admins.filter((account) => account.id !== id);
+        admins.push({
+          id,
+          name: data.name,
+          username: data.username,
+          role: "admin",
+          active: data.active,
+        });
+        result = { id, admins };
+        break;
+      }
       case "saveProfessional":
         result = { id: "new-professional" };
         break;
-      case "deleteAppointment":
-        result = { deleted: true };
+      case "saveAppointment": {
+        const saved = {
+          id: data.id || "B-new",
+          name: data.name,
+          phone: data.phone,
+          services: data.services,
+          date: data.date,
+          time: data.time,
+          professionalId: data.professionalId,
+          professional: professionals.find((p) => p.id === data.professionalId).name,
+          duration: Number(data.duration),
+          total: Number(data.total),
+        };
+        const index = agenda.findIndex((record) => record.id === saved.id);
+        if (index === -1) agenda.push(saved);
+        else agenda[index] = saved;
+        result = { appointment: saved, revision: String(++revision) };
         break;
+      }
+      case "deleteAppointment": {
+        const index = agenda.findIndex((record) => record.id === data.id);
+        if (index !== -1) agenda.splice(index, 1);
+        result = { deleted: true, revision: String(++revision) };
+        break;
+      }
       case "logout":
       case "unregisterDevice":
         result = { loggedOut: true };
@@ -246,13 +299,37 @@ async function main() {
       await page.getByText("Usuario o contraseña incorrectos.").waitFor();
       await page.locator("#admin-pass").fill("test-password");
       await page.locator("#login-submit").click();
-      await page.locator(".appointment").waitFor();
+      const appointment = page.locator(".appointment").filter({ hasText: "Cliente <seguro>" });
+      await appointment.waitFor();
+      await page.getByRole("heading", { name: "Cliente anterior" }).waitFor();
+      assert.equal(await page.locator("#kpi-total").textContent(), "2");
       assert.ok(
-        (await page.locator(".appointment").innerText()).includes(
+        (await appointment.innerText()).includes(
           "Cliente <seguro>",
         ),
       );
       assert.equal(await page.locator(".appointment seguro").count(), 0);
+      await page.locator("#appointment-period").selectOption("past");
+      assert.equal(await appointment.count(), 0);
+      await page.locator("#appointment-period").selectOption("all");
+      if (width === 390) {
+        await page.getByRole("button", { name: "Nueva cita", exact: true }).click();
+        const form = page.locator("#appointment-form");
+        await form.getByLabel("Cliente").fill("Cliente nuevo");
+        await form.getByLabel("Profesional").selectOption("c2");
+        await form.getByLabel("Servicio").fill("Corte");
+        await form.getByLabel("Hora de Colombia").fill("19:45");
+        await form.getByRole("button", { name: "Guardar cita" }).click();
+        await page.getByRole("heading", { name: "Cliente nuevo" }).waitFor();
+        await page.getByRole("button", { name: "Editar cita de Cliente nuevo" }).click();
+        await form.getByLabel("Cliente").fill("Cliente editado");
+        await form.getByRole("button", { name: "Guardar cita" }).click();
+        await page.getByRole("heading", { name: "Cliente editado" }).waitFor();
+        page.once("dialog", (dialog) => dialog.accept());
+        await page.getByRole("button", { name: "Eliminar cita de Cliente editado" }).click();
+        await page.getByRole("heading", { name: "Cliente editado" }).waitFor({ state: "detached" });
+        assert.equal(await page.locator("#kpi-total").textContent(), "2");
+      }
       await page.locator("#calendar-view").click();
       await page.locator(".calendar-day").first().waitFor();
       assert.equal(
@@ -283,13 +360,20 @@ async function main() {
             c.action === "saveProfessional" && c.name === "Nuevo profesional",
         ),
       );
+      await page.locator("#admins-tab").click();
+      await page.getByRole("button", { name: "Nuevo jefe" }).click();
+      await page.locator("#admin-account-name").fill("Jefe de turno");
+      await page.locator("#admin-account-username").fill("jefe.turno");
+      await page.locator("#admin-account-password").fill("test-chief-password");
+      await page.locator("#save-admin-account").click();
+      const newChief = page.locator("#admins-list article").filter({ hasText: "Jefe de turno" });
+      await newChief.getByText("Activo", { exact: true }).waitFor();
+      await newChief.getByRole("button", { name: "Editar acceso de Jefe de turno" }).click();
+      await page.locator("#admin-account-active").uncheck();
+      await page.locator("#save-admin-account").click();
+      await newChief.getByText("Inactivo", { exact: true }).waitFor();
       await page.locator('[data-panel="agenda"]').click();
-      await page.locator("#enable-notifications").click();
-      assert.ok(
-        (await page.locator("#notification-status").innerText()).includes(
-          "Firebase",
-        ),
-      );
+      assert.equal(await page.getByText("Firebase").count(), 0);
       if (width === 320) await context.setOffline(true);
       await page.locator("#logout").click();
       await page.locator("#login-screen").waitFor({ state: "visible" });

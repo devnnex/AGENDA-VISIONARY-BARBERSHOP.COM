@@ -1,5 +1,5 @@
 /* Bump VERSION whenever shell assets change. Never cache API requests or private agenda data. */
-const VERSION = "visionary-shell-v1";
+const VERSION = "visionary-shell-v3";
 const STATE = "visionary-push-state";
 const SHELL = [
   "./",
@@ -33,7 +33,9 @@ const SHELL = [
 ];
 const scopeURL = (path) => new URL(path, self.registration.scope).href;
 self.addEventListener("install", (event) =>
-  event.waitUntil(caches.open(VERSION).then((cache) => cache.addAll(SHELL))),
+  event.waitUntil(caches.open(VERSION).then((cache) =>
+    cache.addAll(SHELL.map((asset) => new Request(scopeURL(asset), { cache: "reload" }))),
+  )),
 );
 self.addEventListener("activate", (event) =>
   event.waitUntil(
@@ -86,7 +88,8 @@ self.addEventListener("message", (event) => {
           new Response(JSON.stringify({ userId: event.data.userId || null })),
         );
         if (!event.data.userId) {
-          for (const n of await self.registration.getNotifications()) n.close();
+          for (const n of await self.registration.getNotifications())
+            if (n.data?.userId) n.close();
         }
       })(),
     );
@@ -124,7 +127,7 @@ self.addEventListener("push", (event) =>
       let foreground = false;
       for (const client of windows) {
         if (new URL(client.url).pathname.endsWith("/admin.html")) {
-          client.postMessage({ type: "VISIONARY_PUSH", ...data });
+          client.postMessage({ ...data, type: "VISIONARY_PUSH" });
           if (client.focused && client.visibilityState === "visible")
             foreground = true;
         }

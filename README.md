@@ -1,17 +1,17 @@
 # Visionary Barberstudio
 
-Aplicación de reservas móvil con estilo Visionary rojo, negro y marfil. Frontend estático sin dependencias de ejecución; Google Sheets como base de datos y Apps Script como API. Incluye panel de profesionales, PWA instalable, catálogo sin conexión, confeti al confirmar y notificaciones por Firebase Cloud Messaging.
+Aplicación de reservas móvil con frontend estático, Google Sheets y Apps Script. Incluye panel de agenda, PWA instalable, catálogo sin conexión y confirmación de reservas.
 
 ## Estado de entrega
 
-El código de la PWA y del backend está preparado. **Hay que instalar y desplegar `backend/Code.gs` para habilitar las reservas y los accesos nuevos. Las notificaciones remotas necesitan además la configuración de Firebase.** El frontend comprueba que la API sea v2 antes de enviar cualquier POST, para evitar que el Apps Script anterior interprete acciones nuevas como citas vacías.
+Despliega `backend/Code.gs` para habilitar la creación y edición de citas desde la agenda y la gestión de accesos de jefes. El frontend comprueba que la API sea v2 antes de enviar cualquier POST.
 
-No se han modificado las hojas reales desde este entorno ni se han creado cuentas o claves en servicios externos. Las pruebas de navegador usan una API simulada; las pruebas del backend usan implementaciones locales de los servicios de Apps Script. El envío real a teléfonos se debe validar después de configurar Firebase.
+Las pruebas de navegador usan una API simulada. Las pruebas del backend usan implementaciones locales de los servicios de Apps Script.
 
 ## Instalar el backend en el Apps Script actual
 
 1. Abre el proyecto Apps Script que utiliza tu hoja actual. Conserva una copia de su código anterior y una copia de seguridad de la hoja antes de migrar.
-2. Sustituye el código del proyecto por **`backend/Code.gs`**. Elimina las definiciones anteriores de `doGet`, `doPost` y sus helpers para evitar funciones duplicadas. No pegues ambas versiones juntas.
+2. Actualiza los manejadores de la agenda con **`backend/Code.gs`** en el proyecto actual. Conserva las funciones y activadores propios de tu integración de notificaciones. El proyecto debe tener una sola definición de `doGet` y otra de `doPost`.
 3. En Configuración del proyecto, activa la vista de `appsscript.json` y usa el contenido de **`backend/appsscript.json`**. La zona horaria debe ser `America/Bogota`.
 4. En **Propiedades del script**, crea:
 
@@ -19,30 +19,22 @@ No se han modificado las hojas reales desde este entorno ni se han creado cuenta
    | --------------------- | ------------------------------------------------------------------------------------------------------------- |
    | `SPREADSHEET_ID`      | ID de la hoja existente; si se omite se usa el ID del código original                                         |
    | `INIT_ADMIN_USER`     | Tu nuevo usuario de administrador                                                                             |
-   | `INIT_ADMIN_PASSWORD` | Una contraseña nueva de al menos 10 caracteres                                                                |
+   | `INIT_ADMIN_PASSWORD` | Una contraseña nueva de 10 a 128 caracteres                                                                   |
    | `APP_URL`             | URL HTTPS del frontend, incluyendo la ruta del repositorio si está alojado en GitHub Pages, sin `/admin.html` |
 
 5. Ejecuta **`setupVisionary()`** desde el editor y autoriza Sheets, solicitudes externas y activadores. Esta función crea las tablas nuevas, añade columnas a `Citas`, migra profesionales desde `disponibilidad`, crea el administrador y programa el activador de recordatorios cada minuto. No elimina citas ni la hoja `disponibilidad`. La contraseña inicial se elimina de las propiedades después de guardarse como hash en `Usuarios`.
 6. En **Implementar → Administrar implementaciones**, edita la aplicación web existente y selecciona una **nueva versión**. Ejecutar como: **tu cuenta propietaria**. Acceso: **Cualquier persona**. El acceso público al endpoint permite reservar; las acciones privadas requieren sesión y rol en el servidor.
 7. Si la URL `/exec` cambia, actualiza `apiUrl` en **`config.js`**. Si editas la implementación existente la URL puede conservarse.
 8. Abre `/exec?action=health`. Debe devolver `version: 2` y `service: "Visionary API"`.
-9. Inicia sesión en `admin.html` con las credenciales creadas. En **Profesionales**, configura el usuario y la contraseña de cada profesional migrado; sus nombres, horarios y WhatsApp se conservan. Puedes crear nuevos profesionales, ajustar días y horas, desactivarlos o cambiar sus contraseñas.
+9. Inicia sesión en `admin.html` con las credenciales creadas. En **Jefes**, puedes crear otros administradores, cambiar su usuario o contraseña y activar o desactivar su acceso. Los jefes ven toda la agenda y gestionan accesos. En **Profesionales**, puedes crear cuentas con acceso a la agenda de cada profesional y ajustar sus horarios.
 
-Las credenciales antiguas embebidas en el HTML ya no se usan. No existen contraseñas predeterminadas nuevas. Cambiar una contraseña invalida las sesiones anteriores de esa cuenta. Para recuperar un administrador, define de nuevo `INIT_ADMIN_PASSWORD` en las propiedades y ejecuta `resetAdminPassword()` desde el editor del propietario.
+Para crear el primer jefe en un backend ya configurado, define `INIT_ADMIN_USER` y `INIT_ADMIN_PASSWORD` en las propiedades y ejecuta `resetAdminPassword()` desde el editor del propietario. Si ya existe un jefe, usa su usuario exacto de la hoja **Usuarios** en `INIT_ADMIN_USER` y ejecuta esa misma función para restablecer su contraseña. Cambiar una contraseña invalida las sesiones anteriores. Debe quedar al menos un jefe activo.
 
-## Configurar notificaciones reales
+Al actualizar un despliegue existente, ejecuta `setupVisionary()` para añadir la columna de control de sesiones a **Usuarios** y publica una nueva versión en la implementación web actual.
 
-1. Crea o selecciona tu proyecto Firebase, registra una aplicación web y habilita **Firebase Cloud Messaging API v1**. Para este sistema no hace falta activar Firebase Authentication ni crear una base de datos Firebase.
-2. En Cloud Messaging → Configuración web, genera el certificado **Web Push VAPID**. Copia únicamente su clave pública.
-3. En **`config.js`**, sustituye `firebase: null` por el objeto público de configuración de tu app (`apiKey`, `authDomain`, `projectId`, `messagingSenderId`, `appId`, etc.) y rellena `vapidKey` con la clave pública Web Push. Esos valores identifican la app; no son una cuenta de servicio.
-4. Crea una cuenta de servicio con permiso para enviar mensajes FCM en ese proyecto (`Firebase Cloud Messaging API Admin`). Guarda su JSON **solo** en la propiedad del script **`FIREBASE_SERVICE_ACCOUNT`**. Nunca lo pongas en Git, en `config.js`, en la hoja o en el navegador.
-5. Comprueba `APP_URL` y ejecuta de nuevo `setupVisionary()` si aún no existe el activador `processNotifications`.
-6. En el móvil, inicia sesión como administrador o profesional y toca **Activar notificaciones**. Acepta el permiso y utiliza **Probar sonido**. El administrador recibe todas las nuevas reservas; cada profesional recibe solo las suyas. Al salir se desregistra ese dispositivo.
-7. Prueba una reserva y luego una cita que comience dentro de aproximadamente 30 minutos. Revisa **Ejecuciones** en Apps Script y la tabla **Notificaciones**. Los estados `sent`, `pending`, `failed`, `invalid` y `cancelled` permiten diagnosticar la entrega.
+## Notificaciones de la PWA
 
-Las alertas se envían desde el servidor aunque la página esté cerrada. Los recordatorios se revisan cada minuto: el momento real depende del activador de Google, la red, Firebase y el sistema operativo. En primer plano el tono se genera localmente después de una interacción del usuario; en segundo plano el navegador usa el sonido y la vibración permitidos por el sistema. Una PWA web no puede forzar un tono personalizado ni ignorar silencio o No molestar. En iPhone/iPad se debe añadir la PWA a inicio desde Safari y abrirla desde ese icono para permitir Web Push en versiones compatibles.
-
-Documentación oficial: [Web Push y FCM](https://firebase.google.com/docs/cloud-messaging/web/get-started), [recepción web](https://firebase.google.com/docs/cloud-messaging/web/receive-messages), [HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api).
+El panel recibe las alertas que entrega el worker de la PWA y actualiza la agenda abierta. La suscripción de los dispositivos se gestiona desde la integración de Apps Script que envía las alertas. El worker conserva el icono de Visionary.
 
 ## Datos y funcionamiento
 
