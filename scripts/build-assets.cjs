@@ -4,17 +4,6 @@ const path = require("node:path");
 const sharp = require("sharp");
 const root = path.resolve(__dirname, ".."),
   images = path.join(root, "images");
-const photos = {
-  manicure: "photo-1610992015732-2449b76344bc",
-  spa: "https://images.pexels.com/photos/19695950/pexels-photo-19695950.jpeg?auto=compress&cs=tinysrgb&w=800",
-  pedicure:
-    "https://images.pexels.com/photos/34930127/pexels-photo-34930127.jpeg?auto=compress&cs=tinysrgb&w=800",
-  nails: "photo-1604654894610-df63bc536371",
-  color: "photo-1562322140-8baeececf3df",
-  hair: "photo-1562322140-8baeececf3df",
-  treatment: "photo-1562322140-8baeececf3df",
-  makeup: "photo-1522335789203-aabd1fc54bc9",
-};
 async function main() {
   await sharp(path.join(images, "visionary-logo.png"))
     .resize({ width: 700, withoutEnlargement: true })
@@ -42,26 +31,6 @@ async function main() {
     '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><path fill="white" d="M12 12h18l18 52 18-52h18L57 84H39z"/></svg>',
   );
   await sharp(badge).png().toFile(path.join(images, "badge-96.png"));
-  const downloaded = new Map();
-  for (const [name, id] of Object.entries(photos)) {
-    let buffer = downloaded.get(id);
-    if (!buffer) {
-      const response = await fetch(
-        id.startsWith("https://")
-          ? id
-          : `https://images.unsplash.com/${id}?auto=format&fit=crop&w=800&q=80`,
-        { signal: AbortSignal.timeout(30000) },
-      );
-      if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
-      buffer = Buffer.from(await response.arrayBuffer());
-      downloaded.set(id, buffer);
-    }
-    await sharp(buffer)
-      .resize(600, 420, { fit: "cover" })
-      .webp({ quality: 78 })
-      .toFile(path.join(images, `service-${name}.webp`));
-    console.log("Ready: " + name);
-  }
 }
 main().catch((e) => {
   console.error(e);

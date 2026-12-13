@@ -63,7 +63,7 @@ npm run test:browser
 
 El servidor local abre `http://127.0.0.1:4173`. Las pruebas de navegador levantan y cierran su propio servidor en 4189; cubren reserva, búsquedas, favoritos, errores de acceso, cambios rápidos de profesional, panel, calendario, formulario de profesionales y caché sin conexión a 320, 390, 768 y 1440 px. `CHROME_PATH` permite usar un Chromium instalado. Las capturas quedan en `test-results/` (excluido de Git).
 
-`npm run build:assets` regenera las imágenes optimizadas e iconos, con acceso a internet para las imágenes de muestra. Los archivos finales ya están incluidos; no se necesita Node para publicar la web. Puede alojarse la raíz del repositorio en GitHub Pages, Netlify, Cloudflare Pages o cualquier servidor HTTPS estático. Publicar el frontend no despliega automáticamente Apps Script.
+`npm run build:assets` regenera el logo, el fondo, la portada y los iconos a partir de archivos locales. Las fotos del catálogo se editan por separado y ya están incluidas en WebP. Puede alojarse la raíz del repositorio en GitHub Pages, Netlify, Cloudflare Pages o cualquier servidor HTTPS estático. Publicar el frontend no despliega automáticamente Apps Script.
 
 ## Recursos visuales
 
@@ -71,4 +71,6 @@ El logo proporcionado se conserva en `images/visionary-logo.png` y se sirve en W
 
 El fondo `images/red-flames.png` fue generado con la herramienta integrada `imagegen` y se entrega optimizado como `images/red-flames.webp`. Prompt: “Wide cinematic close-up of real scarlet red flames and faint floating red embers rising from bottom edge on a nearly black background. Entire palette black and deep crimson/red, no blue, no purple, no yellow. Keep the central area very dark and calm for readable login card overlay. Rich natural fire texture, elegant low-key dramatic lighting, premium editorial photography. No text, no logo, no interface.” Se usa una imagen estática para reducir transferencia, batería y movimiento.
 
-La fotografía del estudio proviene del proyecto original. Las tarjetas usan imágenes de muestra alojadas localmente: [manicura, Unsplash](https://unsplash.com/s/photos/nail-care), [uñas, Unsplash](https://images.unsplash.com/photo-1604654894610-df63bc536371), [cabello, Unsplash](https://images.unsplash.com/photo-1562322140-8baeececf3df), [maquillaje, Unsplash](https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9), [spa, Jonathan Borba / Pexels](https://www.pexels.com/photo/a-woman-massaging-someones-foot-19695950/), [pedicura, José Antonio Otegui Auzmendi / Pexels](https://www.pexels.com/photo/close-up-of-professional-pedicure-session-34930127/). No se presentan como trabajos verificados del estudio.
+La fotografía del estudio proviene del proyecto original. Las ocho fotos del catálogo (`images/service-*.webp`) se generaron con la herramienta integrada `imagegen`. La dirección visual fue fotografía editorial horizontal de barbería masculina colombiana, con superficies de carbón y caoba, luz ámbar y el servicio en el centro del encuadre.
+
+Las escenas representan una manicura con lima, un masaje de manos en el spa, una pedicura, la aplicación de uñas acrílicas cortas, color cobrizo sobre un corte corto, peinado con secador y cepillo, tratamiento en el lavacabezas y maquillaje natural para una sesión fotográfica.

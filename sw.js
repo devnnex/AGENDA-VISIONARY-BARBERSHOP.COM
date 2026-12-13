@@ -1,5 +1,5 @@
 /* Bump VERSION whenever shell assets change. Never cache API requests or private agenda data. */
-const VERSION = "visionary-shell-v4";
+const VERSION = "visionary-shell-v5";
 const STATE = "visionary-push-state";
 const SHELL = [
   "./",
