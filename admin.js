@@ -373,7 +373,7 @@
     professionals = list;
     const filter = $("professional-filter"),
       previous = filter.value;
-    filter.replaceChildren(new Option("Todos los profesionales", ""));
+    filter.replaceChildren(new Option("Todos", ""));
     for (const p of professionals) filter.add(new Option(p.name, p.id));
     if (professionals.some((p) => p.id === previous)) filter.value = previous;
   }
