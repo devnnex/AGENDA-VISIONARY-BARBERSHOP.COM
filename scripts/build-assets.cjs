@@ -13,10 +13,6 @@ async function main() {
     .resize({ width: 1600, withoutEnlargement: true })
     .webp({ quality: 77 })
     .toFile(path.join(images, "red-flames.webp"));
-  await sharp(path.join(images, "Screenshot 2025-10-31 134118.png"))
-    .resize({ width: 900, withoutEnlargement: true })
-    .webp({ quality: 80 })
-    .toFile(path.join(images, "portada-barber.webp"));
   const svg = await fs.readFile(path.join(images, "icon.svg"));
   for (const size of [192, 512])
     await sharp(svg)

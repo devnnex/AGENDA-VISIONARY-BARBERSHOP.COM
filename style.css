@@ -255,7 +255,7 @@ img {
 .campaign-photo {
   background:
     linear-gradient(90deg, #1b1c19, transparent 35%),
-    url("images/portada-barber.webp") center/cover;
+    url("images/portada-barber.webp") 50% 27% / cover;
   min-height: 270px;
 }
 .campaign-number {
@@ -989,7 +989,7 @@ img {
   }
   .campaign-photo {
     min-height: 235px;
-    background-position: center;
+    background-position: center, 49% 27%;
   }
   .campaign-tag {
     font-size: 7px;
